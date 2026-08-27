@@ -179,6 +179,7 @@
   }
 </style>
 </head>
+<script src="https://www.unpkg.com/@radixdlt/radix-dapp-toolkit@2.1.0/dist/radix-dapp-toolkit.bundle.umd.cjs"></script>
 <body>
 <div class="wrap">
 
@@ -187,7 +188,7 @@
       <div class="brand-mark">T</div>
       <div class="brand-name">TOTE</div>
     </div>
-    <div class="wallet-pill"><div class="wallet-dot"></div>rdx1…9f2k</div>
+    <radix-connect-button></radix-connect-button>
   </header>
 
   <div class="tabs">
@@ -221,6 +222,68 @@
 
 <script>
 const API_BASE = "https://race-scrapper-production.up.railway.app";
+const RACE_MARKET_COMPONENT = "component_tdx_2_1cq7fed86u3g5uvzyvktgg672wxhdzxnh5v2ur80glkyytlj0qs5ru5";
+const TOTE_RESOURCE = "resource_tdx_2_1tknxxxxxxxxxradxrdxxxxxxxxx009923554798xxxxxxxxxtfd2jc";
+
+const rdt = RadixDappToolkit.RadixDappToolkit({
+  dAppDefinitionAddress: "account_tdx_2_129hrah88xya5vfgeefmvarux8l8lu65clv9q92cwcfz92j87agasnv",
+  networkId: 2, // Stokenet
+  applicationName: "TOTE (Testing)"
+});
+
+let connectedAccount = null;
+rdt.walletApi.walletData$.subscribe((data) => {
+  connectedAccount = data.accounts?.[0]?.address || null;
+});
+
+let currentOnChainRaceId = null;
+
+async function placeBet(horseNumber, horseName) {
+  if (!connectedAccount) {
+    alert("Connect your wallet first (top right button).");
+    return;
+  }
+  if (!currentOnChainRaceId) {
+    alert("Race not ready yet, try again in a moment.");
+    return;
+  }
+  const stakeStr = prompt(`Stake how much XRD on №${horseNumber} ${horseName}?`, "10");
+  const stake = parseFloat(stakeStr);
+  if (!stake || stake <= 0) return;
+
+  const manifest = `
+CALL_METHOD
+    Address("${connectedAccount}")
+    "withdraw"
+    Address("${TOTE_RESOURCE}")
+    Decimal("${stake}")
+;
+TAKE_FROM_WORKTOP
+    Address("${TOTE_RESOURCE}")
+    Decimal("${stake}")
+    Bucket("bet_payment")
+;
+CALL_METHOD
+    Address("${RACE_MARKET_COMPONENT}")
+    "place_bet"
+    ${currentOnChainRaceId}u64
+    ${horseNumber}u8
+    Bucket("bet_payment")
+;
+CALL_METHOD
+    Address("${connectedAccount}")
+    "deposit_batch"
+    Expression("ENTIRE_WORKTOP")
+;`.trim();
+
+  const result = await rdt.walletApi.sendTransaction({ transactionManifest: manifest });
+  if (result.isErr()) {
+    alert("Transaction failed or was cancelled.");
+  } else {
+    alert("Bet placed! Refreshing pool…");
+    loadPool(window.__lastRaceId);
+  }
+}
 
 function escapeHtml(str) {
   const div = document.createElement("div");
@@ -255,10 +318,12 @@ function renderHero(meeting, race) {
 let currentHorseStakes = {};
 
 async function loadPool(raceId) {
+  window.__lastRaceId = raceId;
   try {
     const res = await fetch(`${API_BASE}/api/races/${raceId}/pool`);
     const pool = await res.json();
     currentHorseStakes = pool.horseStakes || {};
+    currentOnChainRaceId = pool.onChainRaceId || null;
 
     const strip = document.getElementById("pool-strip");
     if (strip) {
@@ -315,6 +380,7 @@ function renderRunnerList(horses, pool) {
               <div class="runner-sub">${escapeHtml(h.jockey || "")} · ${escapeHtml(h.trainer || "")}</div>
             </div>
             ${yieldLabel}
+            <button onclick="placeBet(${h.number}, '${escapeHtml(h.name).replace(/'/g, "\\'")}')" style="background:var(--gold); color:#000; border:none; border-radius:8px; padding:8px 12px; font-weight:700; font-size:11px; margin-left:8px;">BET</button>
           </div>`;
       }).join("")}
     </div>`;
