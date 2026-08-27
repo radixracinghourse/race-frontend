@@ -179,7 +179,6 @@
   }
 </style>
 </head>
-<script src="https://www.unpkg.com/@radixdlt/radix-dapp-toolkit@2.2.1/dist/radix-dapp-toolkit.bundle.umd.js"></script>
 <body>
 <div class="wrap">
 
@@ -220,7 +219,9 @@
 
 </div>
 
-<script>
+<script type="module">
+import { RadixDappToolkit, RadixNetwork } from "https://esm.sh/@radixdlt/radix-dapp-toolkit@2.3.0";
+
 const API_BASE = "https://race-scrapper-production.up.railway.app";
 const RACE_MARKET_COMPONENT = "component_tdx_2_1cq7fed86u3g5uvzyvktgg672wxhdzxnh5v2ur80glkyytlj0qs5ru5";
 const TOTE_RESOURCE = "resource_tdx_2_1tknxxxxxxxxxradxrdxxxxxxxxx009923554798xxxxxxxxxtfd2jc";
@@ -228,9 +229,9 @@ const TOTE_RESOURCE = "resource_tdx_2_1tknxxxxxxxxxradxrdxxxxxxxxx009923554798xx
 let rdt = null;
 let connectedAccount = null;
 try {
-  rdt = RadixDappToolkit.RadixDappToolkit({
+  rdt = RadixDappToolkit({
     dAppDefinitionAddress: "account_tdx_2_129hrah88xya5vfgeefmvarux8l8lu65clv9q92cwcfz92j87agasnv",
-    networkId: 2, // Stokenet
+    networkId: RadixNetwork.Stokenet,
     applicationName: "TOTE (Testing)"
   });
   rdt.walletApi.walletData$.subscribe((data) => {
@@ -239,13 +240,11 @@ try {
 } catch (err) {
   console.error("Wallet toolkit failed to init:", err.message);
   alert("Wallet init error (temporary debug): " + err.message);
-  // Deliberately non-fatal — race listing should still work even if
-  // wallet connect is broken.
 }
 
 let currentOnChainRaceId = null;
 
-async function placeBet(horseNumber, horseName) {
+window.placeBet = async function placeBet(horseNumber, horseName) {
   if (!connectedAccount) {
     alert("Connect your wallet first (top right button).");
     return;
