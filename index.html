@@ -244,7 +244,7 @@ function renderHero(meeting, race) {
           <div class="card-eyebrow">Next Off</div>
           <div class="card-title">${escapeHtml(meeting.course)}<br>${escapeHtml(race.time)} ${escapeHtml(race.title)}</div>
           <div class="card-sub">${race.raceClass ? `Class ${escapeHtml(race.raceClass)} · ` : ""}${escapeHtml(race.distance || "")} · ${escapeHtml(meeting.going || "")} · ${race.runners ?? "?"} runners</div>
-          <div id="pool-strip" class="pool-strip" style="margin-top:16px;"><div><div class="v">…</div><div class="k">Loading pool</div></div></div>
+          <div id="pool-strip" class="odds-row" style="margin-top:16px;"></div>
         </div>
       </div>
     </div>`;
@@ -263,8 +263,8 @@ async function loadPool(raceId) {
     const strip = document.getElementById("pool-strip");
     if (strip) {
       strip.innerHTML = `
-        <div><div class="v">${parseFloat(pool.totalPool).toFixed(1)} XRD</div><div class="k">Total pool</div></div>
-        <div><div class="v">${pool.status}</div><div class="k">Status</div></div>`;
+        <div class="odds-pill a"><div class="k">Total Pool</div><div class="v">${parseFloat(pool.totalPool).toFixed(1)} XRD</div></div>
+        <div class="odds-pill b"><div class="k">Status</div><div class="v">${escapeHtml(pool.status)}</div></div>`;
     }
     // Re-render runners now that we have real stakes to compute yield from.
     if (window.__lastRunners) renderRunnerList(window.__lastRunners, pool);
