@@ -220,7 +220,7 @@
 </div>
 
 <script type="module">
-import { RadixDappToolkit, RadixNetwork } from "https://esm.sh/@radixdlt/radix-dapp-toolkit@2.3.0";
+import { RadixDappToolkit, RadixNetwork, DataRequestBuilder } from "https://esm.sh/@radixdlt/radix-dapp-toolkit@2.3.0";
 
 const API_BASE = "https://race-scrapper-production.up.railway.app";
 const RACE_MARKET_COMPONENT = "component_tdx_2_1cq7fed86u3g5uvzyvktgg672wxhdzxnh5v2ur80glkyytlj0qs5ru5";
@@ -234,8 +234,12 @@ try {
     networkId: RadixNetwork.Stokenet,
     applicationName: "TOTE (Testing)"
   });
+  rdt.walletApi.setRequestData(
+    DataRequestBuilder.accounts().atLeast(1)
+  );
   rdt.walletApi.walletData$.subscribe((data) => {
     connectedAccount = data.accounts?.[0]?.address || null;
+    console.log("Connected account:", connectedAccount);
   });
 } catch (err) {
   console.error("Wallet toolkit failed to init:", err.message);
