@@ -244,10 +244,34 @@ function renderHero(meeting, race) {
           <div class="card-eyebrow">Next Off</div>
           <div class="card-title">${escapeHtml(meeting.course)}<br>${escapeHtml(race.time)} ${escapeHtml(race.title)}</div>
           <div class="card-sub">${race.raceClass ? `Class ${escapeHtml(race.raceClass)} · ` : ""}${escapeHtml(race.distance || "")} · ${escapeHtml(meeting.going || "")} · ${race.runners ?? "?"} runners</div>
+          <div id="pool-strip" class="pool-strip" style="margin-top:16px;"><div><div class="v">…</div><div class="k">Loading pool</div></div></div>
         </div>
       </div>
     </div>`;
   loadRunners(race.raceId);
+  loadPool(race.raceId);
+}
+
+let currentHorseStakes = {};
+
+async function loadPool(raceId) {
+  try {
+    const res = await fetch(`${API_BASE}/api/races/${raceId}/pool`);
+    const pool = await res.json();
+    currentHorseStakes = pool.horseStakes || {};
+
+    const strip = document.getElementById("pool-strip");
+    if (strip) {
+      strip.innerHTML = `
+        <div><div class="v">${parseFloat(pool.totalPool).toFixed(1)} XRD</div><div class="k">Total pool</div></div>
+        <div><div class="v">${pool.status}</div><div class="k">Status</div></div>`;
+    }
+    // Re-render runners now that we have real stakes to compute yield from.
+    if (window.__lastRunners) renderRunnerList(window.__lastRunners, pool);
+  } catch (err) {
+    const strip = document.getElementById("pool-strip");
+    if (strip) strip.innerHTML = `<div><div class="v" style="font-size:12px;">Pool unavailable</div></div>`;
+  }
 }
 
 async function loadRunners(raceId) {
@@ -260,23 +284,40 @@ async function loadRunners(raceId) {
       slot.innerHTML = `<div class="list-card" style="padding:18px; text-align:center; color:var(--dim); font-size:12px;">Runner list not available yet.</div>`;
       return;
     }
-    slot.innerHTML = `
-      <div class="list-card">
-        <div class="list-head"><h3>Runners</h3><span>${data.horses.length} DECLARED</span></div>
-        ${data.horses.map(h => `
+    window.__lastRunners = data.horses;
+    renderRunnerList(data.horses, null);
+  } catch (err) {
+    slot.innerHTML = `<div class="list-card" style="padding:18px; text-align:center; color:var(--dim); font-size:12px;">Failed to load runners.</div>`;
+  }
+}
+
+// Computes each horse's "if top-3" yield the same way the contract
+// does: weighted pool (3/2/1), using the ACTUAL on-chain stakes if
+// we have them yet, falling back to Racing Post's forecast odds
+// (clearly labeled) before any real money is in the pool.
+function renderRunnerList(horses, pool) {
+  const slot = document.getElementById("runners-slot");
+  const hasRealPool = pool && parseFloat(pool.totalPool) > 0;
+
+  slot.innerHTML = `
+    <div class="list-card">
+      <div class="list-head"><h3>Runners</h3><span>${horses.length} DECLARED${hasRealPool ? " · LIVE POOL" : ""}</span></div>
+      ${horses.map(h => {
+        const stake = currentHorseStakes[h.number] ? parseFloat(currentHorseStakes[h.number]) : 0;
+        const yieldLabel = hasRealPool
+          ? `<div class="yield-tag"><div class="y">${stake > 0 ? (parseFloat(pool.totalPool) / stake).toFixed(1) : "—"}×</div><div class="l">pool yield</div></div>`
+          : (h.forecastOdds ? `<div class="yield-tag"><div class="y">${h.forecastOdds}/1</div><div class="l">forecast</div></div>` : "");
+        return `
           <div class="runner">
             ${h.silkImageUrl ? `<img class="runner-photo" style="object-fit:contain; background:#fff;" src="${escapeHtml(h.silkImageUrl)}">` : `<div class="runner-photo" style="background:var(--card-hi);"></div>`}
             <div class="runner-info">
               <div class="runner-name">№${h.number ?? "?"} ${escapeHtml(h.name)}</div>
               <div class="runner-sub">${escapeHtml(h.jockey || "")} · ${escapeHtml(h.trainer || "")}</div>
             </div>
-            ${h.forecastOdds ? `<div class="yield-tag"><div class="y">${h.forecastOdds}/1</div><div class="l">forecast</div></div>` : ""}
-          </div>
-        `).join("")}
-      </div>`;
-  } catch (err) {
-    slot.innerHTML = `<div class="list-card" style="padding:18px; text-align:center; color:var(--dim); font-size:12px;">Failed to load runners.</div>`;
-  }
+            ${yieldLabel}
+          </div>`;
+      }).join("")}
+    </div>`;
 }
 
 function renderTodaysCard(meetings) {
