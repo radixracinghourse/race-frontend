@@ -179,7 +179,7 @@
   }
 </style>
 </head>
-<script src="https://www.unpkg.com/@radixdlt/radix-dapp-toolkit@2.1.0/dist/radix-dapp-toolkit.bundle.umd.cjs"></script>
+<script src="https://www.unpkg.com/@radixdlt/radix-dapp-toolkit@2.2.1/dist/radix-dapp-toolkit.bundle.umd.cjs"></script>
 <body>
 <div class="wrap">
 
@@ -238,6 +238,7 @@ try {
   });
 } catch (err) {
   console.error("Wallet toolkit failed to init:", err.message);
+  alert("Wallet init error (temporary debug): " + err.message);
   // Deliberately non-fatal — race listing should still work even if
   // wallet connect is broken.
 }
