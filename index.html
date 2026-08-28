@@ -575,14 +575,19 @@ CALL_METHOD
     Expression("ENTIRE_WORKTOP")
 ;`;
 
-  const result = await rdt.walletApi.sendTransaction({ transactionManifest: manifest.trim() });
-  if (result.isErr()) {
-    showStatusModal("Transaction failed or was cancelled.");
-  } else {
-    showStatusModal(`${stakes.length} bets placed! Refreshing pool…`);
-    selectedHorses = [];
-    renderMultiBar();
-    loadPool(window.__lastRaceId);
+  try {
+    const result = await rdt.walletApi.sendTransaction({ transactionManifest: manifest.trim() });
+    if (result.isErr()) {
+      showStatusModal("Transaction failed or was cancelled.");
+    } else {
+      selectedHorses = [];
+      renderMultiBar();
+      await loadPool(window.__lastRaceId);
+      showStatusModal(`${stakes.length} bet(s) placed successfully!`);
+    }
+  } catch (err) {
+    console.error("placeMultiBet error:", err);
+    showStatusModal("Something went wrong: " + err.message);
   }
 }
 
