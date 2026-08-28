@@ -504,7 +504,7 @@ function renderMultiBar() {
     <button onclick="openMultiBetModal()">Review & Bet</button>`;
 }
 
-function openMultiBetModal() {
+window.openMultiBetModal = function openMultiBetModal() {
   if (!connectedAccount) {
     showStatusModal("Connect your wallet first (top right button).");
     return;
