@@ -203,6 +203,16 @@
     border:none; border-radius:8px; padding:8px 12px; font-size:11px; margin-left:8px;
   }
 
+  .runner.selected{background:rgba(255,215,0,0.08); border-left:3px solid var(--gold);}
+  .multi-bar{
+    position:fixed; bottom:18px; left:18px; right:18px; max-width:644px; margin:0 auto;
+    display:flex; align-items:center; justify-content:space-between; gap:10px;
+    background:linear-gradient(90deg, var(--grad1), var(--grad2));
+    padding:14px 18px; border-radius:100px; font-weight:800; font-size:14px;
+    box-shadow:0 8px 24px rgba(124,92,255,0.35); z-index:90;
+  }
+  .multi-bar button{background:rgba(255,255,255,0.25); border:none; color:#fff; padding:8px 16px; border-radius:100px; font-weight:800; font-size:12px;}
+
   footer{
     padding:20px 18px 0; text-align:center; font-size:10px; color:var(--dim2);
     font-family:'JetBrains Mono', monospace; line-height:1.8;
@@ -460,6 +470,121 @@ function renderHero(meeting, race) {
 }
 
 let currentHorseStakes = {};
+let selectedHorses = []; // [{number, name}]
+
+window.toggleHorseSelection = function toggleHorseSelection(number, name) {
+  const idx = selectedHorses.findIndex(s => s.number === number);
+  if (idx >= 0) {
+    selectedHorses.splice(idx, 1);
+  } else {
+    if (selectedHorses.length >= 3) {
+      showStatusModal("You can pick up to 3 horses per race.");
+      return;
+    }
+    selectedHorses.push({ number, name });
+  }
+  renderMultiBar();
+  if (window.__lastRunners) renderRunnerList(window.__lastRunners, window.__lastPool);
+};
+
+function renderMultiBar() {
+  let bar = document.getElementById("multi-bar");
+  if (selectedHorses.length === 0) {
+    if (bar) bar.remove();
+    return;
+  }
+  if (!bar) {
+    bar = document.createElement("div");
+    bar.id = "multi-bar";
+    bar.className = "multi-bar";
+    document.body.appendChild(bar);
+  }
+  bar.innerHTML = `
+    <span>${selectedHorses.length} horse${selectedHorses.length > 1 ? "s" : ""} picked</span>
+    <button onclick="openMultiBetModal()">Review & Bet</button>`;
+}
+
+function openMultiBetModal() {
+  if (!connectedAccount) {
+    showStatusModal("Connect your wallet first (top right button).");
+    return;
+  }
+  const overlay = document.createElement("div");
+  overlay.className = "modal-overlay";
+  overlay.innerHTML = `
+    <div class="modal-card">
+      <div class="modal-title">Confirm ${selectedHorses.length} bet${selectedHorses.length > 1 ? "s" : ""}</div>
+      <div class="modal-sub">Set a stake for each horse — one wallet approval covers all of them.</div>
+      ${selectedHorses.map((s, i) => `
+        <div style="margin-bottom:10px;">
+          <div style="font-size:12px; color:var(--dim); margin-bottom:4px;">№${s.number} ${escapeHtml(s.name)}</div>
+          <input type="number" inputmode="decimal" class="modal-input" id="multi-stake-${i}" value="10" min="0.01" step="0.01" style="margin-bottom:0;">
+        </div>
+      `).join("")}
+      <div class="modal-actions" style="margin-top:8px;">
+        <button class="modal-btn cancel" id="multi-cancel-btn">Cancel</button>
+        <button class="modal-btn confirm" id="multi-confirm-btn">Place ${selectedHorses.length} Bets</button>
+      </div>
+    </div>`;
+  document.body.appendChild(overlay);
+
+  document.getElementById("multi-cancel-btn").onclick = () => overlay.remove();
+  overlay.onclick = (e) => { if (e.target === overlay) overlay.remove(); };
+  document.getElementById("multi-confirm-btn").onclick = async () => {
+    const stakes = selectedHorses.map((s, i) => ({
+      ...s,
+      stake: parseFloat(document.getElementById(`multi-stake-${i}`).value)
+    })).filter(s => s.stake > 0);
+    overlay.remove();
+    if (stakes.length === 0) return;
+    await placeMultiBet(stakes);
+  };
+}
+
+async function placeMultiBet(stakes) {
+  const totalStake = stakes.reduce((sum, s) => sum + s.stake, 0);
+
+  let manifest = `
+CALL_METHOD
+    Address("${connectedAccount}")
+    "withdraw"
+    Address("${TOTE_RESOURCE}")
+    Decimal("${totalStake}")
+;`;
+
+  for (const s of stakes) {
+    manifest += `
+TAKE_FROM_WORKTOP
+    Address("${TOTE_RESOURCE}")
+    Decimal("${s.stake}")
+    Bucket("bet_${s.number}")
+;
+CALL_METHOD
+    Address("${RACE_MARKET_COMPONENT}")
+    "place_bet"
+    ${currentOnChainRaceId}u64
+    ${s.number}u8
+    Bucket("bet_${s.number}")
+;`;
+  }
+
+  manifest += `
+CALL_METHOD
+    Address("${connectedAccount}")
+    "deposit_batch"
+    Expression("ENTIRE_WORKTOP")
+;`;
+
+  const result = await rdt.walletApi.sendTransaction({ transactionManifest: manifest.trim() });
+  if (result.isErr()) {
+    showStatusModal("Transaction failed or was cancelled.");
+  } else {
+    showStatusModal(`${stakes.length} bets placed! Refreshing pool…`);
+    selectedHorses = [];
+    renderMultiBar();
+    loadPool(window.__lastRaceId);
+  }
+}
 
 async function loadPool(raceId) {
   window.__lastRaceId = raceId;
@@ -468,6 +593,7 @@ async function loadPool(raceId) {
     const pool = await res.json();
     currentHorseStakes = pool.horseStakes || {};
     currentOnChainRaceId = pool.onChainRaceId || null;
+    window.__lastPool = pool;
 
     const strip = document.getElementById("pool-strip");
     if (strip) {
@@ -517,11 +643,12 @@ function renderRunnerList(horses, pool) {
         const yieldLabel = hasRealPool
           ? `<div class="yield-tag"><div class="y">${stake > 0 ? (parseFloat(pool.totalPool) / stake).toFixed(1) : "—"}×</div><div class="l">pool yield</div></div>`
           : (h.forecastOdds ? `<div class="yield-tag"><div class="y">${h.forecastOdds}/1</div><div class="l">forecast</div></div>` : "");
+        const isSelected = selectedHorses.some(s => s.number === h.number);
         const betButton = bettingOpen
-          ? `<button onclick="openBetModal(${h.number}, '${escapeHtml(h.name).replace(/'/g, "\\'")}')" class="modal-btn confirm" style="width:auto; padding:8px 14px; font-size:11px; margin-left:8px;">BET</button>`
+          ? `<button onclick="toggleHorseSelection(${h.number}, '${escapeHtml(h.name).replace(/'/g, "\\'")}')" class="modal-btn ${isSelected ? "cancel" : "confirm"}" style="width:auto; padding:8px 14px; font-size:11px; margin-left:8px;">${isSelected ? "✓ PICKED" : "PICK"}</button>`
           : `<button class="bet-disabled" disabled>${pool ? escapeHtml(pool.status).toUpperCase() : "N/A"}</button>`;
         return `
-          <div class="runner">
+          <div class="runner ${isSelected ? "selected" : ""}">
             ${h.silkImageUrl ? `<img class="runner-photo" style="object-fit:contain; background:#fff;" src="${escapeHtml(h.silkImageUrl)}">` : `<div class="runner-photo" style="background:var(--card-hi);"></div>`}
             <div class="runner-info">
               <div class="runner-name">№${h.number ?? "?"} ${escapeHtml(h.name)}</div>
