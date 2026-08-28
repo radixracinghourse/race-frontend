@@ -221,11 +221,10 @@
   </header>
 
   <div class="tabs">
-    <div class="tab active">Racing</div>
-    <div class="tab">Flat</div>
-    <div class="tab">Jumps</div>
-    <div class="tab">Results</div>
-    <div class="tab">Ireland</div>
+    <div class="tab active" onclick="setFilter('all', this)">All</div>
+    <div class="tab" onclick="setFilter('flat', this)">Flat</div>
+    <div class="tab" onclick="setFilter('jumps', this)">Jumps</div>
+    <div class="tab" onclick="setFilter('ireland', this)">Ireland</div>
   </div>
 
   <div class="section-pad"><div class="eyebrow blue">Top of the Card</div></div>
@@ -582,6 +581,37 @@ function showStatusModal(message) {
   overlay.onclick = (e) => { if (e.target === overlay) overlay.remove(); };
 }
 
+let activeFilter = "all";
+let lastMeetingsData = [];
+
+function meetingMatchesFilter(meeting, filter) {
+  if (filter === "all") return true;
+  if (filter === "flat") return meeting.meetingType === "Flat";
+  if (filter === "jumps") return meeting.meetingType === "Jumps";
+  if (filter === "ireland") return meeting.countryCode === "IRE";
+  return true;
+}
+
+window.setFilter = function setFilter(filter, tabEl) {
+  activeFilter = filter;
+  document.querySelectorAll(".tab").forEach(t => t.classList.remove("active"));
+  tabEl.classList.add("active");
+  applyFilterAndRender();
+};
+
+function applyFilterAndRender() {
+  const filtered = lastMeetingsData.filter(m => meetingMatchesFilter(m, activeFilter));
+
+  const upcoming = findNextUpcomingRace(filtered);
+  if (upcoming) {
+    renderHero(upcoming.meeting, upcoming.race);
+  } else {
+    document.getElementById("hero-slot").innerHTML =
+      `<div class="list-card" style="padding:24px; text-align:center; color:var(--dim); font-size:13px;">No races match this filter right now.</div>`;
+  }
+  renderTodaysCard(filtered);
+}
+
 function ukTodayDateString() {
   // Returns the UK calendar date (Europe/London) as YYYY-MM-DD,
   // used to tell apart "today's" races from the previous UK day's
@@ -665,17 +695,10 @@ async function loadRaces() {
   try {
     const res = await fetch(`${API_BASE}/api/races/today`);
     const meetings = await res.json();
+    lastMeetingsData = meetings;
 
     document.getElementById("card-title").textContent = `Today's Card (${meetings.length} meetings)`;
-
-    const upcoming = findNextUpcomingRace(meetings);
-    if (upcoming) {
-      renderHero(upcoming.meeting, upcoming.race);
-    } else {
-      document.getElementById("hero-slot").innerHTML =
-        `<div class="list-card" style="padding:24px; text-align:center; color:var(--dim); font-size:13px;">No more races today — check back after 6am UK time tomorrow.</div>`;
-    }
-    renderTodaysCard(meetings);
+    applyFilterAndRender();
   } catch (err) {
     document.getElementById("today-card-list").innerHTML =
       `<div class="up-row"><div class="up-info" style="color:var(--dim); font-size:12px;">Failed to load races: ${escapeHtml(err.message)}</div></div>`;
