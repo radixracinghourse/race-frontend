@@ -278,19 +278,9 @@ try {
 
 let currentOnChainRaceId = null;
 
-window.placeBet = async function placeBet(horseNumber, horseName) {
-  if (!connectedAccount) {
-    alert("Connect your wallet first (top right button).");
-    return;
-  }
-  if (!currentOnChainRaceId) {
-    alert("Race not ready yet, try again in a moment.");
-    return;
-  }
-  const stakeStr = prompt(`Stake how much XRD on №${horseNumber} ${horseName}?`, "10");
-  const stake = parseFloat(stakeStr);
-  if (!stake || stake <= 0) return;
+window.openBetModal = openBetModal;
 
+async function placeBet(horseNumber, stake) {
   const manifest = `
 CALL_METHOD
     Address("${connectedAccount}")
@@ -318,9 +308,9 @@ CALL_METHOD
 
   const result = await rdt.walletApi.sendTransaction({ transactionManifest: manifest });
   if (result.isErr()) {
-    alert("Transaction failed or was cancelled.");
+    showStatusModal("Transaction failed or was cancelled.");
   } else {
-    alert("Bet placed! Refreshing pool…");
+    showStatusModal("Bet placed! Refreshing pool…");
     loadPool(window.__lastRaceId);
   }
 }
@@ -403,15 +393,19 @@ async function loadRunners(raceId) {
 function renderRunnerList(horses, pool) {
   const slot = document.getElementById("runners-slot");
   const hasRealPool = pool && parseFloat(pool.totalPool) > 0;
+  const bettingOpen = pool && pool.status === "Open";
 
   slot.innerHTML = `
     <div class="list-card">
-      <div class="list-head"><h3>Runners</h3><span>${horses.length} DECLARED${hasRealPool ? " · LIVE POOL" : ""}</span></div>
+      <div class="list-head"><h3>Runners</h3><span>${horses.length} DECLARED${hasRealPool ? " · LIVE POOL" : ""}${pool ? ` · ${escapeHtml(pool.status).toUpperCase()}` : ""}</span></div>
       ${horses.map(h => {
         const stake = currentHorseStakes[h.number] ? parseFloat(currentHorseStakes[h.number]) : 0;
         const yieldLabel = hasRealPool
           ? `<div class="yield-tag"><div class="y">${stake > 0 ? (parseFloat(pool.totalPool) / stake).toFixed(1) : "—"}×</div><div class="l">pool yield</div></div>`
           : (h.forecastOdds ? `<div class="yield-tag"><div class="y">${h.forecastOdds}/1</div><div class="l">forecast</div></div>` : "");
+        const betButton = bettingOpen
+          ? `<button onclick="openBetModal(${h.number}, '${escapeHtml(h.name).replace(/'/g, "\\'")}')" class="modal-btn confirm" style="width:auto; padding:8px 14px; font-size:11px; margin-left:8px;">BET</button>`
+          : `<button class="bet-disabled" disabled>${pool ? escapeHtml(pool.status).toUpperCase() : "N/A"}</button>`;
         return `
           <div class="runner">
             ${h.silkImageUrl ? `<img class="runner-photo" style="object-fit:contain; background:#fff;" src="${escapeHtml(h.silkImageUrl)}">` : `<div class="runner-photo" style="background:var(--card-hi);"></div>`}
@@ -420,14 +414,86 @@ function renderRunnerList(horses, pool) {
               <div class="runner-sub">${escapeHtml(h.jockey || "")} · ${escapeHtml(h.trainer || "")}</div>
             </div>
             ${yieldLabel}
-            <button onclick="placeBet(${h.number}, '${escapeHtml(h.name).replace(/'/g, "\\'")}')" style="background:var(--gold); color:#000; border:none; border-radius:8px; padding:8px 12px; font-weight:700; font-size:11px; margin-left:8px;">BET</button>
+            ${betButton}
           </div>`;
       }).join("")}
     </div>`;
 }
 
+function openBetModal(horseNumber, horseName) {
+  if (!connectedAccount) {
+    showStatusModal("Connect your wallet first (top right button).");
+    return;
+  }
+  if (!currentOnChainRaceId) {
+    showStatusModal("Race not ready yet, try again in a moment.");
+    return;
+  }
+
+  const overlay = document.createElement("div");
+  overlay.className = "modal-overlay";
+  overlay.innerHTML = `
+    <div class="modal-card">
+      <div class="modal-title">Bet on №${horseNumber} ${escapeHtml(horseName)}</div>
+      <div class="modal-sub">Stake in XRD (testnet) — payout depends on final pool share.</div>
+      <input type="number" inputmode="decimal" class="modal-input" id="bet-stake-input" value="10" min="0.01" step="0.01">
+      <div class="modal-actions">
+        <button class="modal-btn cancel" id="bet-cancel-btn">Cancel</button>
+        <button class="modal-btn confirm" id="bet-confirm-btn">Place Bet</button>
+      </div>
+    </div>`;
+  document.body.appendChild(overlay);
+
+  document.getElementById("bet-cancel-btn").onclick = () => overlay.remove();
+  overlay.onclick = (e) => { if (e.target === overlay) overlay.remove(); };
+  document.getElementById("bet-confirm-btn").onclick = async () => {
+    const stake = parseFloat(document.getElementById("bet-stake-input").value);
+    overlay.remove();
+    if (!stake || stake <= 0) return;
+    await placeBet(horseNumber, stake);
+  };
+}
+
+function showStatusModal(message) {
+  const overlay = document.createElement("div");
+  overlay.className = "modal-overlay";
+  overlay.innerHTML = `
+    <div class="modal-card">
+      <div class="modal-status">${escapeHtml(message)}</div>
+      <div class="modal-actions"><button class="modal-btn confirm" id="status-ok-btn">OK</button></div>
+    </div>`;
+  document.body.appendChild(overlay);
+  document.getElementById("status-ok-btn").onclick = () => overlay.remove();
+  overlay.onclick = (e) => { if (e.target === overlay) overlay.remove(); };
+}
+
+function ukTodayDateString() {
+  // Returns the UK calendar date (Europe/London) as YYYY-MM-DD,
+  // used to tell apart "today's" races from the previous UK day's
+  // races that our backend hasn't refreshed off yet (refresh is at
+  // 6am UK, not midnight).
+  const parts = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/London" }).formatToParts(new Date());
+  const y = parts.find(p => p.type === "year").value;
+  const m = parts.find(p => p.type === "month").value;
+  const d = parts.find(p => p.type === "day").value;
+  return `${y}-${m}-${d}`;
+}
+
+function renderRaceRow(meeting, race) {
+  return `
+    <div class="up-row">
+      <div class="up-time">${escapeHtml(race.time)}</div>
+      <div class="up-info">
+        <div class="up-course">${escapeHtml(meeting.course)} — ${escapeHtml(race.title)}</div>
+        <div class="up-meta">${race.raceClass ? `Class ${escapeHtml(race.raceClass)} · ` : ""}${escapeHtml(meeting.going || "")}</div>
+      </div>
+      <div class="up-n">${race.runners ?? "?"} runners</div>
+    </div>`;
+}
+
 function renderTodaysCard(meetings) {
   const list = document.getElementById("today-card-list");
+  const today = ukTodayDateString();
   const allRaces = [];
   for (const meeting of meetings) {
     for (const race of meeting.races) {
@@ -436,21 +502,27 @@ function renderTodaysCard(meetings) {
   }
   allRaces.sort((a, b) => a.race.time.localeCompare(b.race.time));
 
+  const todayRaces = allRaces.filter(r => r.race.date === today);
+  const pastRaces = allRaces.filter(r => r.race.date !== today);
+
   if (allRaces.length === 0) {
-    list.innerHTML = `<div class="up-row"><div class="up-info" style="color:var(--dim); font-size:12px;">No races today, or not loaded yet (fetched fresh at 6am UK time).</div></div>`;
+    list.innerHTML = `<div class="up-row"><div class="up-info" style="color:var(--dim); font-size:12px;">No races loaded yet — fetched fresh at 6am UK time.</div></div>`;
     return;
   }
 
-  list.innerHTML = allRaces.map(({ meeting, race }) => `
-    <div class="up-row">
-      <div class="up-time">${escapeHtml(race.time)}</div>
-      <div class="up-info">
-        <div class="up-course">${escapeHtml(meeting.course)} — ${escapeHtml(race.title)}</div>
-        <div class="up-meta">${race.raceClass ? `Class ${escapeHtml(race.raceClass)} · ` : ""}${escapeHtml(meeting.going || "")}</div>
-      </div>
-      <div class="up-n">${race.runners ?? "?"} runners</div>
-    </div>
-  `).join("");
+  let html = "";
+  if (todayRaces.length > 0) {
+    html += todayRaces.map(({ meeting, race }) => renderRaceRow(meeting, race)).join("");
+  } else {
+    html += `<div class="up-row"><div class="up-info" style="color:var(--dim); font-size:12px;">No races for today yet — new card loads at 6am UK time.</div></div>`;
+  }
+
+  if (pastRaces.length > 0) {
+    html += `<div class="up-row" style="border-top:2px solid var(--line); padding-top:16px;"><div class="up-info" style="font-size:11px; color:var(--dim2); text-transform:uppercase; letter-spacing:0.06em;">Yesterday</div></div>`;
+    html += pastRaces.map(({ meeting, race }) => renderRaceRow(meeting, race)).join("");
+  }
+
+  list.innerHTML = html;
 }
 
 function raceDateTime(race) {
