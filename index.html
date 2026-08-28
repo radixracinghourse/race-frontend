@@ -233,6 +233,8 @@
 
   <div id="runners-slot" class="section-pad"></div>
 
+  <div id="my-bets-slot" class="section-pad"></div>
+
   <div class="section-pad">
     <div class="list-card">
       <div class="list-head"><h3 id="card-title">Today's Card</h3><span id="uk-time-label">UK / IRELAND</span></div>
@@ -251,6 +253,13 @@
 
 <script type="module">
 import { RadixDappToolkit, RadixNetwork, DataRequestBuilder } from "https://esm.sh/@radixdlt/radix-dapp-toolkit@2.3.0";
+import { GatewayApiClient } from "https://esm.sh/@radixdlt/babylon-gateway-api-sdk@1.9.1";
+
+const RECEIPT_RESOURCE = "resource_tdx_2_1n2sh2ljm3kt3huymac0u968lvs6ktpvgak6f5muvadl2z3jmqej75e";
+const gatewayApi = GatewayApiClient.initialize({
+  networkId: RadixNetwork.Stokenet,
+  applicationName: "TOTE Frontend"
+});
 
 const API_BASE = "https://race-scrapper-production.up.railway.app";
 const RACE_MARKET_COMPONENT = "component_tdx_2_1cq7fed86u3g5uvzyvktgg672wxhdzxnh5v2ur80glkyytlj0qs5ru5";
@@ -270,6 +279,7 @@ try {
   rdt.walletApi.walletData$.subscribe((data) => {
     connectedAccount = data.accounts?.[0]?.address || null;
     console.log("Connected account:", connectedAccount);
+    if (connectedAccount) loadMyBets();
   });
 } catch (err) {
   console.error("Wallet toolkit failed to init:", err.message);
@@ -279,6 +289,88 @@ try {
 let currentOnChainRaceId = null;
 
 window.openBetModal = openBetModal;
+
+async function loadMyBets() {
+  const slot = document.getElementById("my-bets-slot");
+  if (!connectedAccount) { slot.innerHTML = ""; return; }
+
+  slot.innerHTML = `<div class="list-card" style="padding:16px; text-align:center; color:var(--dim); font-size:12px;">Loading your bets…</div>`;
+
+  try {
+    const details = await gatewayApi.state.getEntityDetailsVaultAggregated(connectedAccount);
+    const receiptVault = details.non_fungible_resources?.items?.find(
+      r => r.resource_address === RECEIPT_RESOURCE
+    );
+
+    if (!receiptVault || receiptVault.vaults.items[0]?.total_count === "0") {
+      slot.innerHTML = `<div class="list-card" style="padding:16px; text-align:center; color:var(--dim); font-size:12px;">No bets placed yet.</div>`;
+      return;
+    }
+
+    const nftIds = receiptVault.vaults.items[0].items || [];
+    const nftData = await gatewayApi.state.getNonFungibleData(RECEIPT_RESOURCE, nftIds);
+
+    const bets = nftData.map(nft => {
+      const fields = nft.data.programmatic_json.fields;
+      const get = (name) => fields.find(f => f.field_name === name)?.value;
+      return {
+        localId: nft.non_fungible_id,
+        raceId: get("race_id"),
+        horseId: get("horse_id"),
+        stake: get("stake")
+      };
+    });
+
+    slot.innerHTML = `
+      <div class="list-card">
+        <div class="list-head"><h3>My Bets</h3><span>${bets.length} TICKET${bets.length !== 1 ? "S" : ""}</span></div>
+        ${bets.map(b => `
+          <div class="runner">
+            <div class="runner-photo" style="background:var(--card-hi); display:flex; align-items:center; justify-content:center; font-weight:800;">№${b.horseId}</div>
+            <div class="runner-info">
+              <div class="runner-name">Race #${b.raceId} — Horse №${b.horseId}</div>
+              <div class="runner-sub">Staked ${b.stake} XRD</div>
+            </div>
+            <button onclick="claimBet('${b.localId}')" class="modal-btn confirm" style="width:auto; padding:8px 14px; font-size:11px;">CLAIM</button>
+          </div>
+        `).join("")}
+      </div>`;
+  } catch (err) {
+    slot.innerHTML = `<div class="list-card" style="padding:16px; text-align:center; color:var(--dim); font-size:12px;">Failed to load bets: ${escapeHtml(err.message)}</div>`;
+  }
+}
+
+window.claimBet = async function claimBet(localId) {
+  const manifest = `
+CALL_METHOD
+    Address("${connectedAccount}")
+    "withdraw_non_fungibles"
+    Address("${RECEIPT_RESOURCE}")
+    Array<NonFungibleLocalId>(NonFungibleLocalId("${localId}"))
+;
+TAKE_ALL_FROM_WORKTOP
+    Address("${RECEIPT_RESOURCE}")
+    Bucket("receipt")
+;
+CALL_METHOD
+    Address("${RACE_MARKET_COMPONENT}")
+    "claim"
+    Bucket("receipt")
+;
+CALL_METHOD
+    Address("${connectedAccount}")
+    "deposit_batch"
+    Expression("ENTIRE_WORKTOP")
+;`.trim();
+
+  const result = await rdt.walletApi.sendTransaction({ transactionManifest: manifest });
+  if (result.isErr()) {
+    showStatusModal("Claim failed or was cancelled.");
+  } else {
+    showStatusModal("Claimed! Refreshing…");
+    loadMyBets();
+  }
+};
 
 async function placeBet(horseNumber, stake) {
   const manifest = `
