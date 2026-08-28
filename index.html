@@ -321,19 +321,42 @@ async function loadMyBets() {
       };
     });
 
+    // Look up each unique race's on-chain status/result so we know
+    // whether Claim should be enabled, and whether it's a win or loss.
+    const uniqueRaceIds = [...new Set(bets.map(b => b.raceId))];
+    const raceInfo = {};
+    await Promise.all(uniqueRaceIds.map(async (rid) => {
+      try {
+        const res = await fetch(`${API_BASE}/api/onchain/race/${rid}/pool`);
+        raceInfo[rid] = await res.json();
+      } catch { raceInfo[rid] = null; }
+    }));
+
     slot.innerHTML = `
       <div class="list-card">
         <div class="list-head"><h3>My Bets</h3><span>${bets.length} TICKET${bets.length !== 1 ? "S" : ""}</span></div>
-        ${bets.map(b => `
+        ${bets.map(b => {
+          const info = raceInfo[b.raceId];
+          const finalized = info && info.status === "Finalized";
+          let buttonHtml;
+          if (!finalized) {
+            buttonHtml = `<button class="bet-disabled" disabled>${info ? escapeHtml(info.status).toUpperCase() : "..."}</button>`;
+          } else {
+            const won = info.result && [info.result.first, info.result.second, info.result.third].includes(b.horseId);
+            buttonHtml = won
+              ? `<button onclick="claimBet('${b.localId}')" class="modal-btn confirm" style="width:auto; padding:8px 14px; font-size:11px;">CLAIM</button>`
+              : `<button onclick="claimBet('${b.localId}')" class="bet-disabled" style="cursor:pointer;">BURN (no reward)</button>`;
+          }
+          return `
           <div class="runner">
             <div class="runner-photo" style="background:var(--card-hi); display:flex; align-items:center; justify-content:center; font-weight:800;">№${b.horseId}</div>
             <div class="runner-info">
               <div class="runner-name">Race #${b.raceId} — Horse №${b.horseId}</div>
               <div class="runner-sub">Staked ${b.stake} XRD</div>
             </div>
-            <button onclick="claimBet('${b.localId}')" class="modal-btn confirm" style="width:auto; padding:8px 14px; font-size:11px;">CLAIM</button>
-          </div>
-        `).join("")}
+            ${buttonHtml}
+          </div>`;
+        }).join("")}
       </div>`;
   } catch (err) {
     slot.innerHTML = `<div class="list-card" style="padding:16px; text-align:center; color:var(--dim); font-size:12px;">Failed to load bets: ${escapeHtml(err.message)}</div>`;
