@@ -754,9 +754,16 @@ async function renderResultsView() {
     `<div class="list-card" style="padding:16px; text-align:center; color:var(--dim); font-size:12px;">Loading results…</div>`;
   document.getElementById("today-card-list").innerHTML = "";
 
+  let history = [];
+  try {
+    const res = await fetch(`${API_BASE}/api/races/history`);
+    history = await res.json();
+  } catch {}
+
   const now = Date.now();
+  const allMeetings = [...lastMeetingsData, ...history];
   const pastRaces = [];
-  for (const meeting of lastMeetingsData) {
+  for (const meeting of allMeetings) {
     for (const race of meeting.races) {
       if (raceDateTime(race).getTime() <= now) {
         pastRaces.push({ meeting, race });
@@ -772,10 +779,10 @@ async function renderResultsView() {
   }
 
   const rows = await Promise.all(pastRaces.slice(0, 15).map(async ({ meeting, race }) => {
-    let statusLine = "Not tracked on-chain (never opened)";
+    let statusLine = "Not tracked on-chain";
     let resultLine = "";
     try {
-      const res = await fetch(`${API_BASE}/api/races/${race.raceId}/pool`);
+      const res = await fetch(`${API_BASE}/api/races/${race.raceId}/pool?noCreate=true`);
       if (res.ok) {
         const data = await res.json();
         statusLine = data.status;
