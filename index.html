@@ -605,6 +605,7 @@ async function loadPool(raceId) {
   window.__lastRaceId = raceId;
   try {
     const res = await fetch(`${API_BASE}/api/races/${raceId}/pool`);
+    if (!res.ok) throw new Error((await res.json()).error || `HTTP ${res.status}`);
     const pool = await res.json();
     currentHorseStakes = pool.horseStakes || {};
     currentOnChainRaceId = pool.onChainRaceId || null;
