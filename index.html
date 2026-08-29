@@ -201,6 +201,11 @@
     background:rgba(255,255,255,0.06); color:var(--dim2);
     border:none; border-radius:8px; padding:8px 12px; font-size:11px; margin-left:8px;
   }
+  .burn-btn{
+    background:rgba(224,57,44,0.18); color:#ff8a7a; border:1px solid rgba(224,57,44,0.4);
+    border-radius:8px; padding:8px 12px; font-size:11px; margin-left:8px; font-weight:700;
+    cursor:pointer;
+  }
 
   .runner.selected{background:rgba(255,215,0,0.08); border-left:3px solid var(--gold);}
   .multi-bar{
@@ -354,7 +359,7 @@ async function loadMyBets() {
             const won = info.result && [info.result.first, info.result.second, info.result.third].includes(b.horseId);
             buttonHtml = won
               ? `<button onclick="claimBet('${b.localId}')" class="modal-btn confirm" style="width:auto; padding:8px 14px; font-size:11px;">CLAIM</button>`
-              : `<button onclick="claimBet('${b.localId}')" class="bet-disabled" style="cursor:pointer;">BURN (no reward)</button>`;
+              : `<button onclick="claimBet('${b.localId}')" class="burn-btn">BURN</button>`;
           }
           return `
           <div class="runner">
@@ -395,12 +400,17 @@ CALL_METHOD
     Expression("ENTIRE_WORKTOP")
 ;`.trim();
 
-  const result = await rdt.walletApi.sendTransaction({ transactionManifest: manifest });
-  if (result.isErr()) {
-    showStatusModal("Claim failed or was cancelled.");
-  } else {
-    showStatusModal("Claimed! Refreshing…");
-    loadMyBets();
+  try {
+    const result = await rdt.walletApi.sendTransaction({ transactionManifest: manifest });
+    if (result.isErr()) {
+      showStatusModal("Transaction failed or was cancelled.");
+    } else {
+      await loadMyBets();
+      showStatusModal("Done! Ticket settled.");
+    }
+  } catch (err) {
+    console.error("claimBet error:", err);
+    showStatusModal("Something went wrong: " + err.message);
   }
 };
 
