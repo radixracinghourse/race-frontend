@@ -671,7 +671,7 @@ function renderRunnerList(horses, pool) {
           : `<button class="bet-disabled" disabled>${timeHasPassed ? "CLOSED" : (pool ? escapeHtml(pool.status).toUpperCase() : "N/A")}</button>`;
         return `
           <div class="runner ${isSelected ? "selected" : ""}">
-            ${h.silkImageUrl ? `<img class="runner-photo" style="object-fit:contain; background:#fff;" src="${escapeHtml(h.silkImageUrl)}">` : `<div class="runner-photo" style="background:var(--card-hi);"></div>`}
+            ${h.silkImageUrl ? `<img class="runner-photo" style="object-fit:contain; background:#fff;" src="${escapeHtml(h.silkImageUrl)}">` : `<div class="runner-photo" style="background:var(--card-hi); display:flex; align-items:center; justify-content:center; font-weight:800; font-size:13px;">${h.number ?? "?"}</div>`}
             <div class="runner-info">
               <div class="runner-name">№${h.number ?? "?"} ${escapeHtml(h.name)}</div>
               <div class="runner-sub">${escapeHtml(h.jockey || "")} · ${escapeHtml(h.trainer || "")}</div>
