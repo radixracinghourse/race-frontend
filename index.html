@@ -891,8 +891,28 @@ function renderTodaysCard(meetings) {
   list.innerHTML = html;
 }
 
+// Race times are UK local (Europe/London), not UTC — same fix as
+// the backend's ukLocalTimeToUnixSeconds(). Without this, races
+// were treated as up to 1 hour later than they really are (BST),
+// so already-finished races kept showing as "upcoming" in the UI.
+function londonOffsetMinutes(dateStr) {
+  const refUTC = new Date(`${dateStr}T12:00:00Z`);
+  const fmt = new Intl.DateTimeFormat("en-US", {
+    timeZone: "Europe/London", hour12: false,
+    year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", second: "2-digit"
+  });
+  const p = fmt.formatToParts(refUTC).reduce((acc, x) => { acc[x.type] = x.value; return acc; }, {});
+  const londonAsIfUTC = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second);
+  return (londonAsIfUTC - refUTC.getTime()) / 60000;
+}
+
 function raceDateTime(race) {
-  return new Date(`${race.date}T${race.time}:00Z`);
+  const offsetMin = londonOffsetMinutes(race.date);
+  const [y, m, d] = race.date.split("-").map(Number);
+  const [hh, mm] = race.time.split(":").map(Number);
+  const utcMillis = Date.UTC(y, m - 1, d, hh, mm, 0) - offsetMin * 60000;
+  return new Date(utcMillis);
 }
 
 // Picks the earliest race across all meetings that hasn't started
