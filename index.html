@@ -588,7 +588,8 @@ CALL_METHOD
   try {
     const result = await rdt.walletApi.sendTransaction({ transactionManifest: manifest.trim() });
     if (result.isErr()) {
-      showStatusModal("Transaction failed or was cancelled.");
+      console.error("Transaction error detail:", JSON.stringify(result.error));
+      showStatusModal("Failed: " + (result.error?.message || result.error?.error || JSON.stringify(result.error)));
     } else {
       selectedHorses = [];
       renderMultiBar();
