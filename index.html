@@ -483,6 +483,10 @@ let currentHorseStakes = {};
 let selectedHorses = []; // [{number, name}]
 
 window.toggleHorseSelection = function toggleHorseSelection(number, name) {
+  if (number === undefined || number === null || isNaN(number)) {
+    showStatusModal("This horse doesn't have a valid runner number yet — can't bet on it.");
+    return;
+  }
   const idx = selectedHorses.findIndex(s => s.number === number);
   if (idx >= 0) {
     selectedHorses.splice(idx, 1);
