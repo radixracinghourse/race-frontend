@@ -747,6 +747,7 @@ function applyFilterAndRender() {
     renderResultsView();
     return;
   }
+  document.getElementById("runners-slot").innerHTML = "";
 
   const filtered = lastMeetingsData.filter(m => meetingMatchesFilter(m, activeFilter));
 
@@ -764,6 +765,9 @@ async function renderResultsView() {
   document.getElementById("hero-slot").innerHTML =
     `<div class="list-card" style="padding:16px; text-align:center; color:var(--dim); font-size:12px;">Loading results…</div>`;
   document.getElementById("today-card-list").innerHTML = "";
+  document.getElementById("runners-slot").innerHTML = "";
+  selectedHorses = [];
+  renderMultiBar();
 
   let history = [];
   try {
@@ -789,32 +793,37 @@ async function renderResultsView() {
     return;
   }
 
-  const rows = await Promise.all(pastRaces.slice(0, 15).map(async ({ meeting, race }) => {
-    let statusLine = "Not tracked on-chain";
-    let resultLine = "";
+  const checked = await Promise.all(pastRaces.slice(0, 40).map(async ({ meeting, race }) => {
     try {
       const res = await fetch(`${API_BASE}/api/races/${race.raceId}/pool?noCreate=true`);
-      if (res.ok) {
-        const data = await res.json();
-        statusLine = data.status;
-        if (data.result) {
-          resultLine = `1st №${data.result.first} · 2nd №${data.result.second} · 3rd №${data.result.third}`;
-        }
-      }
-    } catch {}
-
-    return `
-      <div class="up-row">
-        <div class="up-time">${escapeHtml(race.time)}</div>
-        <div class="up-info">
-          <div class="up-course">${escapeHtml(meeting.course)} — ${escapeHtml(race.title)}</div>
-          <div class="up-meta">${escapeHtml(statusLine)}${resultLine ? " · " + escapeHtml(resultLine) : ""}</div>
-        </div>
-      </div>`;
+      if (!res.ok) return null;
+      const data = await res.json();
+      if (data.status !== "Finalized" || !data.result) return null;
+      return { meeting, race, result: data.result };
+    } catch {
+      return null;
+    }
   }));
 
+  const finished = checked.filter(Boolean).slice(0, 15);
+
+  if (finished.length === 0) {
+    document.getElementById("hero-slot").innerHTML =
+      `<div class="list-card" style="padding:16px; text-align:center; color:var(--dim); font-size:12px;">No results yet — races only show here once opened in-app and officially finalized.</div>`;
+    return;
+  }
+
+  const rows = finished.map(({ meeting, race, result }) => `
+    <div class="up-row">
+      <div class="up-time">${escapeHtml(race.time)}</div>
+      <div class="up-info">
+        <div class="up-course">${escapeHtml(meeting.course)} — ${escapeHtml(race.title)}</div>
+        <div class="up-meta">1st №${result.first} · 2nd №${result.second} · 3rd №${result.third}</div>
+      </div>
+    </div>`).join("");
+
   document.getElementById("hero-slot").innerHTML =
-    `<div class="list-card"><div class="list-head"><h3>Recent Results</h3><span>LAST ${Math.min(pastRaces.length, 15)}</span></div>${rows.join("")}</div>`;
+    `<div class="list-card"><div class="list-head"><h3>Recent Results</h3><span>${finished.length} FINALIZED</span></div>${rows}</div>`;
 }
 
 function ukTodayDateString() {
