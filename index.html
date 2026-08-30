@@ -654,7 +654,8 @@ async function loadRunners(raceId) {
 function renderRunnerList(horses, pool) {
   const slot = document.getElementById("runners-slot");
   const hasRealPool = pool && parseFloat(pool.totalPool) > 0;
-  const bettingOpen = pool && pool.status === "Open";
+  const timeHasPassed = pool && pool.closeTime && pool.serverTimeNow && pool.serverTimeNow >= pool.closeTime;
+  const bettingOpen = pool && pool.status === "Open" && !timeHasPassed;
 
   slot.innerHTML = `
     <div class="list-card">
@@ -667,7 +668,7 @@ function renderRunnerList(horses, pool) {
         const isSelected = selectedHorses.some(s => s.number === h.number);
         const betButton = bettingOpen
           ? `<button onclick="toggleHorseSelection(${h.number}, '${escapeHtml(h.name).replace(/'/g, "\\'")}')" class="modal-btn ${isSelected ? "cancel" : "confirm"}" style="width:auto; padding:8px 14px; font-size:11px; margin-left:8px;">${isSelected ? "✓ PICKED" : "PICK"}</button>`
-          : `<button class="bet-disabled" disabled>${pool ? escapeHtml(pool.status).toUpperCase() : "N/A"}</button>`;
+          : `<button class="bet-disabled" disabled>${timeHasPassed ? "CLOSED" : (pool ? escapeHtml(pool.status).toUpperCase() : "N/A")}</button>`;
         return `
           <div class="runner ${isSelected ? "selected" : ""}">
             ${h.silkImageUrl ? `<img class="runner-photo" style="object-fit:contain; background:#fff;" src="${escapeHtml(h.silkImageUrl)}">` : `<div class="runner-photo" style="background:var(--card-hi);"></div>`}
