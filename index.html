@@ -764,6 +764,7 @@ function applyFilterAndRender() {
 async function renderResultsView() {
   document.getElementById("hero-slot").innerHTML =
     `<div class="list-card" style="padding:16px; text-align:center; color:var(--dim); font-size:12px;">Loading results…</div>`;
+  document.getElementById("card-title").textContent = "";
   document.getElementById("today-card-list").innerHTML = "";
   document.getElementById("runners-slot").innerHTML = "";
   selectedHorses = [];
