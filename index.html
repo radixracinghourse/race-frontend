@@ -440,12 +440,19 @@ CALL_METHOD
     Expression("ENTIRE_WORKTOP")
 ;`.trim();
 
-  const result = await rdt.walletApi.sendTransaction({ transactionManifest: manifest });
-  if (result.isErr()) {
-    showStatusModal("Transaction failed or was cancelled.");
-  } else {
-    showStatusModal("Bet placed! Refreshing pool…");
-    loadPool(window.__lastRaceId);
+  try {
+    const result = await rdt.walletApi.sendTransaction({ transactionManifest: manifest });
+    if (result.isErr()) {
+      console.error("Transaction error detail:", JSON.stringify(result.error));
+      showStatusModal("Failed: " + (result.error?.message || result.error?.error || JSON.stringify(result.error)));
+    } else {
+      await loadPool(window.__lastRaceId);
+      if (connectedAccount) await loadMyBets();
+      showStatusModal("Bet placed successfully!");
+    }
+  } catch (err) {
+    console.error("placeBet error:", err);
+    showStatusModal("Something went wrong: " + err.message);
   }
 }
 
@@ -475,8 +482,10 @@ function renderHero(meeting, race) {
         </div>
       </div>
     </div>`;
-  loadRunners(race.raceId);
-  loadPool(race.raceId);
+  (async () => {
+    await loadRunners(race.raceId);
+    await loadPool(race.raceId);
+  })();
 }
 
 let currentHorseStakes = {};
@@ -598,6 +607,7 @@ CALL_METHOD
       selectedHorses = [];
       renderMultiBar();
       await loadPool(window.__lastRaceId);
+      if (connectedAccount) await loadMyBets();
       showStatusModal(`${stakes.length} bet(s) placed successfully!`);
     }
   } catch (err) {
