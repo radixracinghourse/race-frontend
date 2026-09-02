@@ -564,8 +564,19 @@ window.openMultiBetModal = function openMultiBetModal() {
   };
 }
 
+// Sums decimal stakes safely using integer cents arithmetic instead
+// of raw float addition — avoids cases where e.g. 3.3+3.3+3.4 (JS
+// float math) doesn't exactly equal the literal decimal string used
+// in each TAKE_FROM_WORKTOP instruction, which the Radix engine
+// would reject as "not enough in worktop" during manifest execution.
+function sumStakesSafely(stakes) {
+  const cents = stakes.reduce((sum, s) => sum + Math.round(s.stake * 1e6), 0);
+  return cents / 1e6;
+}
+
 async function placeMultiBet(stakes) {
-  const totalStake = stakes.reduce((sum, s) => sum + s.stake, 0);
+  stakes = stakes.map(s => ({ ...s, stake: Math.round(s.stake * 1e6) / 1e6 }));
+  const totalStake = sumStakesSafely(stakes);
 
   let manifest = `
 CALL_METHOD
