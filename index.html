@@ -731,7 +731,7 @@ function openBetModal(horseNumber, horseName) {
   document.getElementById("bet-cancel-btn").onclick = () => overlay.remove();
   overlay.onclick = (e) => { if (e.target === overlay) overlay.remove(); };
   document.getElementById("bet-confirm-btn").onclick = async () => {
-    const stake = parseFloat(document.getElementById("bet-stake-input").value);
+    const stake = Math.round(parseFloat(document.getElementById("bet-stake-input").value) * 1e6) / 1e6;
     overlay.remove();
     if (!stake || stake <= 0) return;
     await placeBet(horseNumber, stake);
@@ -823,10 +823,10 @@ async function renderResultsView() {
 
   const checked = await Promise.all(pastRaces.slice(0, 40).map(async ({ meeting, race }) => {
     try {
-      const res = await fetch(`${API_BASE}/api/races/${race.raceId}/pool?noCreate=true`);
+      const res = await fetch(`${API_BASE}/api/races/${race.raceId}/racing-post-result?date=${race.date}`);
       if (!res.ok) return null;
       const data = await res.json();
-      if (data.status !== "Finalized" || !data.result) return null;
+      if (!data.result) return null;
       return { meeting, race, result: data.result };
     } catch {
       return null;
