@@ -234,6 +234,8 @@
     <radix-connect-button></radix-connect-button>
   </header>
 
+  <div id="volume-stat" style="padding:8px 18px; font-size:11px; color:var(--dim); text-align:center;"></div>
+
   <div class="tabs">
     <div class="tab active" onclick="setFilter('all', this)">All</div>
     <div class="tab" onclick="setFilter('flat', this)">Flat</div>
@@ -975,7 +977,17 @@ function updateClockLabel() {
   if (label) label.textContent = `UK ${ukTime} · UTC ${utcTime}`;
 }
 
+async function loadVolumeStat() {
+  try {
+    const res = await fetch(`${API_BASE}/api/stats/total-volume`);
+    const data = await res.json();
+    const el = document.getElementById("volume-stat");
+    if (el) el.textContent = `${parseFloat(data.totalVolume).toFixed(1)} XRD wagered across ${data.raceCount} races`;
+  } catch {}
+}
+
 loadRaces();
+loadVolumeStat();
 updateClockLabel();
 // Refresh every 60s so the schedule stays current without a manual reload.
 setInterval(loadRaces, 60000);
