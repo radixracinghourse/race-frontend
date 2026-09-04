@@ -823,7 +823,7 @@ async function renderResultsView() {
     return;
   }
 
-  const candidates = pastRaces.slice(0, 40);
+  const candidates = pastRaces.slice(0, 15);
   let batchResults = [];
   try {
     const res = await fetch(`${API_BASE}/api/races/racing-post-results-batch`, {
