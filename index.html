@@ -234,8 +234,6 @@
     <radix-connect-button></radix-connect-button>
   </header>
 
-  <div id="volume-stat" style="padding:8px 18px; font-size:11px; color:var(--dim); text-align:center;"></div>
-
   <div class="tabs">
     <div class="tab active" onclick="setFilter('all', this)">All</div>
     <div class="tab" onclick="setFilter('flat', this)">Flat</div>
@@ -481,12 +479,14 @@ function renderHero(meeting, race) {
           <div class="card-title">${escapeHtml(meeting.course)}<br>${escapeHtml(race.time)} ${escapeHtml(race.title)}</div>
           <div class="card-sub">${race.raceClass ? `Class ${escapeHtml(race.raceClass)} · ` : ""}${escapeHtml(race.distance || "")} · ${escapeHtml(meeting.going || "")} · ${race.runners ?? "?"} runners</div>
           <div id="pool-strip" class="odds-row" style="margin-top:16px;"></div>
+          <div id="volume-stat" style="margin-top:10px; font-size:11px; color:var(--dim); text-align:center;"></div>
         </div>
       </div>
     </div>`;
   (async () => {
     await loadRunners(race.raceId);
     await loadPool(race.raceId);
+    loadVolumeStat();
   })();
 }
 
@@ -823,19 +823,29 @@ async function renderResultsView() {
     return;
   }
 
-  const checked = await Promise.all(pastRaces.slice(0, 40).map(async ({ meeting, race }) => {
-    try {
-      const res = await fetch(`${API_BASE}/api/races/${race.raceId}/racing-post-result?date=${race.date}`);
-      if (!res.ok) return null;
-      const data = await res.json();
-      if (!data.result) return null;
-      return { meeting, race, result: data.result };
-    } catch {
-      return null;
-    }
-  }));
+  const candidates = pastRaces.slice(0, 40);
+  let batchResults = [];
+  try {
+    const res = await fetch(`${API_BASE}/api/races/racing-post-results-batch`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ races: candidates.map(c => ({ raceId: c.race.raceId, date: c.race.date })) })
+    });
+    const data = await res.json();
+    batchResults = data.results || [];
+  } catch (err) {
+    document.getElementById("hero-slot").innerHTML =
+      `<div class="list-card" style="padding:16px; text-align:center; color:var(--dim); font-size:12px;">Couldn't load results — check your connection and try again.</div>`;
+    return;
+  }
 
-  const finished = checked.filter(Boolean).slice(0, 15);
+  const resultByRaceId = {};
+  for (const r of batchResults) resultByRaceId[r.raceId] = r.result;
+
+  const finished = candidates
+    .filter(c => resultByRaceId[c.race.raceId])
+    .map(c => ({ ...c, result: resultByRaceId[c.race.raceId] }))
+    .slice(0, 15);
 
   if (finished.length === 0) {
     document.getElementById("hero-slot").innerHTML =
