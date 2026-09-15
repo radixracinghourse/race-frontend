@@ -3,7 +3,8 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>TOTE</title>
+<title>Radix Arena</title>
+<link rel="icon" type="image/png" href="/file_00000000f8cc8208b4cf342c8b3b67c3.png">
 <style>
   @import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap');
 
@@ -228,8 +229,8 @@
 
   <header>
     <div class="brand">
-      <div class="brand-mark">T</div>
-      <div class="brand-name">TOTE</div>
+      <img src="/file_00000000f8cc8208b4cf342c8b3b67c3.png" alt="Radix Arena" style="width:32px; height:32px; border-radius:10px; object-fit:cover;">
+      <div class="brand-name">Radix Arena</div>
     </div>
     <radix-connect-button></radix-connect-button>
   </header>
@@ -269,14 +270,14 @@
 import { RadixDappToolkit, RadixNetwork, DataRequestBuilder } from "https://esm.sh/@radixdlt/radix-dapp-toolkit@2.3.0";
 import { GatewayApiClient } from "https://esm.sh/@radixdlt/babylon-gateway-api-sdk@1.10.1";
 
-const RECEIPT_RESOURCE = "resource_tdx_2_1n2gexht9a9rxlrkav7cx285ag0afphmfdfedpq0z5zyhq9lz973pnx";
+const RECEIPT_RESOURCE = "resource_tdx_2_1ngg5awyhh7fp2yk6z97nlgglchjfcraue2wgqkj5f6yklk83qm6jkf";
 const gatewayApi = GatewayApiClient.initialize({
   networkId: RadixNetwork.Stokenet,
   applicationName: "TOTE Frontend"
 });
 
 const API_BASE = "https://race-scrapper-production-4680.up.railway.app";
-const RACE_MARKET_COMPONENT = "component_tdx_2_1cr7gud3jne3y7pxcalk2kynf5c87rdx2rcpjlmjp23nme20nmv055l";
+const RACE_MARKET_COMPONENT = "component_tdx_2_1crfh0cysurtdysdwnzeg2xl75ehr3536wx6t4kltfmnz72xp4xrgxp";
 const TOTE_RESOURCE = "resource_tdx_2_1tknxxxxxxxxxradxrdxxxxxxxxx009923554798xxxxxxxxxtfd2jc";
 
 let rdt = null;
@@ -285,7 +286,7 @@ try {
   rdt = RadixDappToolkit({
     dAppDefinitionAddress: "account_tdx_2_129hrah88xya5vfgeefmvarux8l8lu65clv9q92cwcfz92j87agasnv",
     networkId: RadixNetwork.Stokenet,
-    applicationName: "TOTE (Testing)"
+    applicationName: "Radix Arena"
   });
   rdt.walletApi.setRequestData(
     DataRequestBuilder.accounts().atLeast(1)
