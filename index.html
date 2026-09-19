@@ -264,6 +264,8 @@
     Radix Arena is not affiliated with any licensed bookmaker<br>
     <a href="javascript:void(0)" onclick="showHowItWorksModal()" style="color:var(--blue); text-decoration:none;">How it works</a>
     &nbsp;·&nbsp;
+    <a href="javascript:void(0)" onclick="showPnlModal()" style="color:var(--blue); text-decoration:none;">Your P&amp;L</a>
+    &nbsp;·&nbsp;
     <a href="javascript:void(0)" onclick="showContractLinkModal()" style="color:var(--blue); text-decoration:none;">View contract on Stokenet ↗</a>
   </footer>
 
@@ -340,6 +342,8 @@ async function loadMyBets() {
       };
     });
 
+    bets.forEach(b => trackPendingBet(b));
+
     // Look up each unique race's on-chain status/result so we know
     // whether Claim should be enabled, and whether it's a win or loss.
     const uniqueRaceIds = [...new Set(bets.map(b => b.raceId))];
@@ -405,13 +409,38 @@ CALL_METHOD
     Expression("ENTIRE_WORKTOP")
 ;`.trim();
 
+  // Best-effort balance snapshot so we can tell win vs burn (and the
+  // payout amount) purely from the balance delta, without needing the
+  // NFT's own data after it's gone from the account.
+  async function readXrdBalance() {
+    try {
+      const details = await gatewayApi.state.getEntityDetailsVaultAggregated(connectedAccount);
+      const vault = details.fungible_resources?.items?.find(r => r.resource_address === TOTE_RESOURCE);
+      return vault ? parseFloat(vault.vaults.items[0]?.amount || "0") : null;
+    } catch (err) {
+      console.error("Failed to read XRD balance:", err);
+      return null;
+    }
+  }
+
+  const balanceBefore = await readXrdBalance();
+
   try {
     const result = await rdt.walletApi.sendTransaction({ transactionManifest: manifest });
     if (result.isErr()) {
       showStatusModal("Transaction failed or was cancelled.");
     } else {
+      let payout = null;
+      if (balanceBefore !== null) {
+        const balanceAfter = await readXrdBalance();
+        if (balanceAfter !== null) payout = balanceAfter - balanceBefore;
+      }
+      const outcome = payout === null ? "unknown" : (payout > 0.001 ? "won" : "lost");
+      markBetSettled(localId, outcome, payout);
       await loadMyBets();
-      showStatusModal("Done! Ticket settled.", result.value?.transactionIntentHash);
+      const msg = outcome === "won" ? `Claimed! +${payout.toFixed(2)} XRD`
+        : (outcome === "lost" ? "Ticket burned." : "Done! Ticket settled.");
+      showStatusModal(msg, result.value?.transactionIntentHash);
     }
   } catch (err) {
     console.error("claimBet error:", err);
@@ -787,6 +816,86 @@ window.showHowItWorksModal = function showHowItWorksModal() {
     <p><strong>Results.</strong> Results are sourced from Racing Post and cross-checked against a second source before being submitted on-chain.</p>
     <p><strong>Dispute window.</strong> After a result is submitted, there\'s a 10-minute window before the race finalizes, in case of a correction.</p>
     <p><strong>Everything is on-chain.</strong> Every race, bet, and payout happens through a public smart contract on Radix Stokenet (testnet) — verifiable by anyone.</p>
+  `);
+};
+
+// --- Bet history / P&L (stored client-side only) ---
+// Once a bet's NFT receipt is claimed/burned it disappears from the
+// account, so on-chain queries can no longer tell us what happened
+// to it. We keep a lightweight local log instead, per device/browser.
+const BET_HISTORY_KEY = "radixArena_betHistory";
+
+function loadBetHistory() {
+  try {
+    return JSON.parse(localStorage.getItem(BET_HISTORY_KEY) || "[]");
+  } catch {
+    return [];
+  }
+}
+
+function saveBetHistoryList(list) {
+  try {
+    localStorage.setItem(BET_HISTORY_KEY, JSON.stringify(list));
+  } catch (err) {
+    console.error("Failed to save bet history:", err);
+  }
+}
+
+function trackPendingBet(bet) {
+  const history = loadBetHistory();
+  if (history.some(h => h.localId === bet.localId)) return;
+  history.push({
+    localId: bet.localId,
+    raceId: bet.raceId,
+    horseId: bet.horseId,
+    stake: bet.stake,
+    addedAt: Date.now(),
+    status: "pending",
+    outcome: null,
+    payout: null,
+    settledAt: null
+  });
+  saveBetHistoryList(history);
+}
+
+function markBetSettled(localId, outcome, payout) {
+  const history = loadBetHistory();
+  const entry = history.find(h => h.localId === localId);
+  if (entry) {
+    entry.status = "settled";
+    entry.outcome = outcome;
+    entry.payout = payout;
+    entry.settledAt = Date.now();
+    saveBetHistoryList(history);
+  }
+}
+
+window.showPnlModal = function showPnlModal() {
+  const history = loadBetHistory();
+  const settled = history.filter(h => h.status === "settled");
+  const settledStaked = settled.reduce((sum, h) => sum + parseFloat(h.stake || 0), 0);
+  const totalWon = settled.filter(h => h.outcome === "won").reduce((sum, h) => sum + (h.payout || 0), 0);
+  const netPnl = totalWon - settledStaked;
+
+  const rows = settled.slice().reverse().map(h => {
+    const color = h.outcome === "won" ? "#4ecb71" : (h.outcome === "lost" ? "#ff6b6b" : "var(--dim)");
+    const label = h.outcome === "won"
+      ? `+${(h.payout || 0).toFixed(2)} XRD`
+      : (h.outcome === "lost" ? `-${parseFloat(h.stake).toFixed(2)} XRD` : "Settled");
+    return `<div style="display:flex; justify-content:space-between; padding:8px 0; border-bottom:1px solid rgba(255,255,255,0.06); font-size:12px;">
+      <span>Race #${escapeHtml(String(h.raceId))} — Horse №${escapeHtml(String(h.horseId))}</span>
+      <span style="color:${color}; font-weight:700;">${label}</span>
+    </div>`;
+  }).join("");
+
+  showInfoModal("Your P&L", `
+    <div style="display:flex; justify-content:space-between; margin-bottom:14px; gap:8px;">
+      <div><div style="font-size:9.5px; color:var(--dim2); text-transform:uppercase;">Staked</div><div style="font-size:15px; font-weight:800;">${settledStaked.toFixed(2)}</div></div>
+      <div><div style="font-size:9.5px; color:var(--dim2); text-transform:uppercase;">Won</div><div style="font-size:15px; font-weight:800; color:#4ecb71;">${totalWon.toFixed(2)}</div></div>
+      <div><div style="font-size:9.5px; color:var(--dim2); text-transform:uppercase;">Net</div><div style="font-size:15px; font-weight:800; color:${netPnl >= 0 ? "#4ecb71" : "#ff6b6b"};">${netPnl >= 0 ? "+" : ""}${netPnl.toFixed(2)}</div></div>
+    </div>
+    ${rows || '<div style="text-align:center; color:var(--dim2); padding:12px 0;">No settled bets yet.</div>'}
+    <div style="font-size:10.5px; color:var(--dim2); margin-top:12px;">History is stored on this device only — clearing browser data will reset it.</div>
   `);
 };
 
