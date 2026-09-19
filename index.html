@@ -261,7 +261,10 @@
 
   <footer>
     Odds are pool-derived, not fixed by the house · Results sourced from Racing Post, cross-checked before settlement<br>
-    Radix Arena is not affiliated with any licensed bookmaker
+    Radix Arena is not affiliated with any licensed bookmaker<br>
+    <a href="javascript:void(0)" onclick="showHowItWorksModal()" style="color:var(--blue); text-decoration:none;">How it works</a>
+    &nbsp;·&nbsp;
+    <a href="javascript:void(0)" onclick="showContractLinkModal()" style="color:var(--blue); text-decoration:none;">View contract on Stokenet ↗</a>
   </footer>
 
 </div>
@@ -278,6 +281,7 @@ const gatewayApi = GatewayApiClient.initialize({
 
 const API_BASE = "https://race-scrapper-production-4680.up.railway.app";
 const RACE_MARKET_COMPONENT = "component_tdx_2_1crfh0cysurtdysdwnzeg2xl75ehr3536wx6t4kltfmnz72xp4xrgxp";
+const EXPLORER_BASE = "https://dashboard.radixscan.io";
 const TOTE_RESOURCE = "resource_tdx_2_1tknxxxxxxxxxradxrdxxxxxxxxx009923554798xxxxxxxxxtfd2jc";
 
 let rdt = null;
@@ -407,7 +411,7 @@ CALL_METHOD
       showStatusModal("Transaction failed or was cancelled.");
     } else {
       await loadMyBets();
-      showStatusModal("Done! Ticket settled.");
+      showStatusModal("Done! Ticket settled.", result.value?.transactionIntentHash);
     }
   } catch (err) {
     console.error("claimBet error:", err);
@@ -449,7 +453,7 @@ CALL_METHOD
     } else {
       await loadPool(window.__lastRaceId);
       if (connectedAccount) await loadMyBets();
-      showStatusModal("Bet placed successfully!");
+      showStatusModal("Bet placed successfully!", result.value?.transactionIntentHash);
     }
   } catch (err) {
     console.error("placeBet error:", err);
@@ -622,7 +626,7 @@ CALL_METHOD
       renderMultiBar();
       await loadPool(window.__lastRaceId);
       if (connectedAccount) await loadMyBets();
-      showStatusModal(`${stakes.length} bet(s) placed successfully!`);
+      showStatusModal(`${stakes.length} bet(s) placed successfully!`, result.value?.transactionIntentHash);
     }
   } catch (err) {
     console.error("placeMultiBet error:", err);
@@ -741,18 +745,58 @@ function openBetModal(horseNumber, horseName) {
   };
 }
 
-function showStatusModal(message) {
+function showStatusModal(message, txHash) {
   const overlay = document.createElement("div");
   overlay.className = "modal-overlay";
+  const txLinkHtml = txHash
+    ? `<div style="text-align:center; margin-top:10px;"><a href="${EXPLORER_BASE}/transaction/${txHash}" target="_blank" rel="noopener" style="color:var(--blue); font-size:11.5px; text-decoration:none;">View transaction on Stokenet ↗</a></div>`
+    : "";
   overlay.innerHTML = `
     <div class="modal-card">
       <div class="modal-status">${escapeHtml(message)}</div>
+      ${txLinkHtml}
       <div class="modal-actions"><button class="modal-btn confirm" id="status-ok-btn">OK</button></div>
     </div>`;
   document.body.appendChild(overlay);
   document.getElementById("status-ok-btn").onclick = () => overlay.remove();
   overlay.onclick = (e) => { if (e.target === overlay) overlay.remove(); };
 }
+
+// Generic modal for richer HTML content (unlike showStatusModal, this
+// does not escape bodyHtml — callers must only pass trusted, static
+// markup, never user-supplied text).
+function showInfoModal(title, bodyHtml) {
+  const overlay = document.createElement("div");
+  overlay.className = "modal-overlay";
+  overlay.innerHTML = `
+    <div class="modal-card" style="text-align:left; max-height:80vh; overflow-y:auto;">
+      <div style="font-weight:800; font-size:16px; margin-bottom:10px;">${escapeHtml(title)}</div>
+      <div style="font-size:12.5px; color:var(--dim); line-height:1.6;">${bodyHtml}</div>
+      <div class="modal-actions"><button class="modal-btn confirm" id="info-ok-btn">Got it</button></div>
+    </div>`;
+  document.body.appendChild(overlay);
+  document.getElementById("info-ok-btn").onclick = () => overlay.remove();
+  overlay.onclick = (e) => { if (e.target === overlay) overlay.remove(); };
+}
+
+window.showHowItWorksModal = function showHowItWorksModal() {
+  showInfoModal("How Radix Arena works", `
+    <p><strong>Parimutuel pool betting.</strong> Everyone\'s stakes for a race go into one shared pool per horse. There are no fixed odds set by a house — the payout ratio depends entirely on how much is staked on each horse relative to the total pool.</p>
+    <p><strong>Payout weighting.</strong> When a race finalizes, the pool is split among winning tickets weighted 3× for 1st, 2× for 2nd, and 1× for 3rd place.</p>
+    <p><strong>Platform fee.</strong> A 5% fee is taken from the pool before payout, used to keep Radix Arena running.</p>
+    <p><strong>Results.</strong> Results are sourced from Racing Post and cross-checked against a second source before being submitted on-chain.</p>
+    <p><strong>Dispute window.</strong> After a result is submitted, there\'s a 10-minute window before the race finalizes, in case of a correction.</p>
+    <p><strong>Everything is on-chain.</strong> Every race, bet, and payout happens through a public smart contract on Radix Stokenet (testnet) — verifiable by anyone.</p>
+  `);
+};
+
+window.showContractLinkModal = function showContractLinkModal() {
+  showInfoModal("View on Stokenet", `
+    <p>Radix Arena runs entirely on a public smart contract on Radix\'s Stokenet test network. You can inspect every race, bet, and result directly on the ledger — nothing is hidden.</p>
+    <p style="word-break:break-all; font-family:\'JetBrains Mono\', monospace; font-size:11px; background:rgba(255,255,255,0.05); padding:8px; border-radius:8px;">${RACE_MARKET_COMPONENT}</p>
+    <p style="text-align:center; margin-top:14px;"><a href="${EXPLORER_BASE}/component/${RACE_MARKET_COMPONENT}" target="_blank" rel="noopener" style="color:var(--blue); text-decoration:none; font-weight:700;">Open contract on Stokenet Explorer ↗</a></p>
+  `);
+};
 
 let activeFilter = "all";
 let lastMeetingsData = [];
