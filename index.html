@@ -77,7 +77,9 @@
     .content-grid{
       display:grid; grid-template-columns:1.6fr 1fr; gap:24px; align-items:start;
     }
-    .side-col{position:sticky; top:20px;}
+    .grid-hero{grid-column:1; grid-row:1;}
+    .grid-today{grid-column:1; grid-row:2;}
+    .grid-side{grid-column:2; grid-row:1 / span 2; position:sticky; top:20px;}
   }
 
   header{
@@ -316,7 +318,7 @@
   </div>
 
   <div class="content-grid">
-    <div class="main-col">
+    <div class="grid-hero">
       <div class="section-pad" style="display:flex; align-items:center; justify-content:space-between;">
         <div class="eyebrow blue">Top of the Card</div>
         <button id="theme-toggle-btn" onclick="toggleTheme()" aria-label="Toggle light/dark theme" class="theme-switch">
@@ -324,9 +326,14 @@
         </button>
       </div>
       <div id="hero-slot" class="section-pad"></div>
+    </div>
 
+    <div class="grid-side">
       <div id="runners-slot" class="section-pad"></div>
+      <div id="my-bets-slot" class="section-pad"></div>
+    </div>
 
+    <div class="grid-today">
       <div class="section-pad">
         <div class="list-card">
           <div class="list-head"><h3 id="card-title">Today's Card</h3><span id="uk-time-label">UK / IRELAND</span></div>
@@ -335,10 +342,6 @@
           </div>
         </div>
       </div>
-    </div>
-
-    <div class="side-col">
-      <div id="my-bets-slot" class="section-pad"></div>
     </div>
   </div>
 
