@@ -171,6 +171,19 @@
   .card-photo .odds-pill{background:rgba(255,255,255,0.08); border-color:rgba(255,255,255,0.15);}
   .card-photo .odds-pill .k{color:rgba(244,244,242,0.55);}
 
+  .theme-switch{
+    position:relative; width:50px; height:26px; border-radius:100px;
+    background:var(--ov-08); border:1px solid var(--line);
+    cursor:pointer; padding:0; flex-shrink:0;
+  }
+  .theme-switch-knob{
+    position:absolute; top:2px; left:2px; width:20px; height:20px; border-radius:50%;
+    background:var(--card); display:flex; align-items:center; justify-content:center;
+    font-size:11px; line-height:1; transition:left 0.18s ease, right 0.18s ease;
+    box-shadow:0 1px 3px rgba(0,0,0,0.25);
+  }
+  :root[data-theme="light"] .theme-switch-knob{left:26px;}
+
   .kickoff-strip{
     display:flex; justify-content:center; margin-top:16px;
     background:var(--ov-05); border-radius:100px;
@@ -278,11 +291,7 @@
       <img src="/file_00000000f8cc8208b4cf342c8b3b67c3.png" alt="Radix Arena" style="width:32px; height:32px; border-radius:10px; object-fit:cover;">
       <div class="brand-name">Radix Arena</div>
     </div>
-    <div style="display:flex; align-items:center; gap:10px;">
-      <button id="theme-toggle-btn" onclick="toggleTheme()" aria-label="Toggle light/dark theme"
-        style="background:var(--ov-08); border:1px solid var(--line); color:var(--txt); width:34px; height:34px; border-radius:50%; font-size:15px; cursor:pointer; line-height:1;">🌙</button>
-      <radix-connect-button></radix-connect-button>
-    </div>
+    <radix-connect-button></radix-connect-button>
   </header>
 
   <div class="tabs">
@@ -293,7 +302,12 @@
     <div class="tab" onclick="setFilter('results', this)">Results</div>
   </div>
 
-  <div class="section-pad"><div class="eyebrow blue">Top of the Card</div></div>
+  <div class="section-pad" style="display:flex; align-items:center; justify-content:space-between;">
+    <div class="eyebrow blue">Top of the Card</div>
+    <button id="theme-toggle-btn" onclick="toggleTheme()" aria-label="Toggle light/dark theme" class="theme-switch">
+      <span class="theme-switch-knob" id="theme-toggle-knob">🌙</span>
+    </button>
+  </div>
   <div id="hero-slot" class="section-pad"></div>
 
   <div id="runners-slot" class="section-pad"></div>
@@ -961,8 +975,8 @@ window.showContractLinkModal = function showContractLinkModal() {
 
 function applyTheme(theme) {
   document.documentElement.setAttribute("data-theme", theme);
-  const btn = document.getElementById("theme-toggle-btn");
-  if (btn) btn.textContent = theme === "light" ? "🌙" : "☀️";
+  const knob = document.getElementById("theme-toggle-knob");
+  if (knob) knob.textContent = theme === "light" ? "☀️" : "🌙";
 }
 
 window.toggleTheme = function toggleTheme() {
