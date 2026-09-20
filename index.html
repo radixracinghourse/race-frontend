@@ -333,6 +333,8 @@
     <a href="javascript:void(0)" onclick="showContractLinkModal()" style="color:var(--blue); text-decoration:none;">View contract on Stokenet ↗</a>
     &nbsp;·&nbsp;
     <a href="https://t.me/radixarena" target="_blank" rel="noopener" style="color:var(--blue); text-decoration:none;">Join Telegram ↗</a>
+    &nbsp;·&nbsp;
+    <a href="javascript:void(0)" onclick="showTermsModal()" style="color:var(--blue); text-decoration:none;">Terms &amp; Risk Disclosure</a>
   </footer>
 
 </div>
@@ -972,6 +974,47 @@ window.showContractLinkModal = function showContractLinkModal() {
     <p style="text-align:center; margin-top:14px;"><a href="${EXPLORER_BASE}/component/${RACE_MARKET_COMPONENT}" target="_blank" rel="noopener" style="color:var(--blue); text-decoration:none; font-weight:700;">Open contract on Stokenet Explorer ↗</a></p>
   `);
 };
+
+// --- Risk disclosure / terms gate ---
+const TERMS_KEY = "radixArena_termsDontShowAgain";
+
+window.showTermsModal = function showTermsModal() {
+  const overlay = document.createElement("div");
+  overlay.className = "modal-overlay";
+  overlay.innerHTML = `
+    <div class="modal-card" style="text-align:left; max-height:80vh; overflow-y:auto;">
+      <div style="font-weight:800; font-size:16px; margin-bottom:10px;">Risk Disclosure &amp; Terms</div>
+      <div style="font-size:12.5px; color:var(--dim); line-height:1.6;">
+        <p><strong>Testnet only.</strong> Radix Arena runs on Radix\'s Stokenet test network. All XRD used here is test-network XRD with no real-world monetary value.</p>
+        <p><strong>Betting risk.</strong> This is a pool-based (parimutuel) betting platform. Outcomes are uncertain and stakes can be lost entirely. Only interact with amounts you\'re comfortable losing, even in test form.</p>
+        <p><strong>Smart contract risk.</strong> This runs on experimental, unaudited smart contract code on a public test network. Bugs, downtime, or errors may occur, and funds may be lost, delayed, or become unclaimable.</p>
+        <p><strong>Not licensed, not advice.</strong> Radix Arena is not a licensed gambling operator, bookmaker, or financial advisor. Nothing here is financial or betting advice.</p>
+        <p><strong>Your responsibility.</strong> You must be of legal age, and it\'s your responsibility to check that using a platform like this is legal where you live.</p>
+        <p>By continuing to use Radix Arena, you confirm you understand and accept these risks.</p>
+      </div>
+      <label style="display:flex; align-items:center; gap:8px; margin-top:14px; font-size:12px; color:var(--dim); cursor:pointer;">
+        <input type="checkbox" id="terms-dont-show-again" style="width:16px; height:16px; accent-color:var(--grad2);">
+        Don\'t show this again
+      </label>
+      <div class="modal-actions"><button class="modal-btn confirm" id="terms-ok-btn">I Understand — Continue</button></div>
+    </div>`;
+  document.body.appendChild(overlay);
+  document.getElementById("terms-ok-btn").onclick = () => {
+    const dontShowAgain = document.getElementById("terms-dont-show-again")?.checked;
+    if (dontShowAgain) {
+      try { localStorage.setItem(TERMS_KEY, "1"); } catch (e) {}
+    }
+    overlay.remove();
+  };
+};
+
+// Show it on every visit unless the person previously checked
+// "don\'t show this again".
+(function () {
+  let dontShow = false;
+  try { dontShow = localStorage.getItem(TERMS_KEY) === "1"; } catch (e) {}
+  if (!dontShow) showTermsModal();
+})();
 
 function applyTheme(theme) {
   document.documentElement.setAttribute("data-theme", theme);
