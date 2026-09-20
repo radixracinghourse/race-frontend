@@ -113,6 +113,20 @@
     background:linear-gradient(90deg, var(--grad1), var(--grad2));
   }
 
+  .winners-ticker{
+    overflow:hidden; white-space:nowrap; border-bottom:1px solid var(--line);
+    padding:8px 0; background:var(--card);
+  }
+  .ticker-track{
+    display:inline-block; padding-left:100%;
+    font-size:11px; color:var(--dim); font-family:'JetBrains Mono', monospace;
+    animation:ticker-scroll 32s linear infinite;
+  }
+  @keyframes ticker-scroll{
+    from{transform:translateX(0);}
+    to{transform:translateX(-50%);}
+  }
+
   .section-pad{padding:16px 18px 0;}
   .eyebrow{font-size:11px; font-weight:700; letter-spacing:0.06em; text-transform:uppercase;}
   .eyebrow.blue{color:var(--blue);}
@@ -316,6 +330,8 @@
     <div class="tab" onclick="setFilter('ireland', this)">Ireland</div>
     <div class="tab" onclick="setFilter('results', this)">Results</div>
   </div>
+
+  <div id="winners-ticker" class="winners-ticker" style="display:none;"></div>
 
   <div class="content-grid">
     <div class="grid-hero">
@@ -602,6 +618,7 @@ function renderHero(meeting, race) {
           <div class="card-eyebrow">Next Off</div>
           <div class="card-title">${escapeHtml(meeting.course)}<br>${escapeHtml(race.time)} ${escapeHtml(race.title)}</div>
           <div class="card-sub">${race.raceClass ? `Class ${escapeHtml(race.raceClass)} · ` : ""}${escapeHtml(race.distance || "")} · ${escapeHtml(meeting.going || "")} · ${race.runners ?? "?"} runners</div>
+          <div id="close-countdown" style="margin-top:8px; font-size:12px; font-weight:700; color:rgba(244,244,242,0.85); font-family:'JetBrains Mono', monospace;"></div>
           <div id="pool-strip" class="odds-row" style="margin-top:16px;"></div>
           <div id="volume-stat" style="margin-top:10px; font-size:11px; color:rgba(244,244,242,0.55); text-align:center;"></div>
         </div>
@@ -769,12 +786,43 @@ async function loadPool(raceId) {
         <div class="odds-pill a"><div class="k">Total Pool</div><div class="v">${parseFloat(pool.totalPool).toFixed(1)} XRD</div></div>
         <div class="odds-pill b"><div class="k">Status</div><div class="v">${escapeHtml(pool.status)}</div></div>`;
     }
+    startCloseCountdown(pool);
     // Re-render runners now that we have real stakes to compute yield from.
     if (window.__lastRunners) renderRunnerList(window.__lastRunners, pool);
   } catch (err) {
     const strip = document.getElementById("pool-strip");
     if (strip) strip.innerHTML = `<div><div class="v" style="font-size:12px;">Pool unavailable</div></div>`;
   }
+}
+
+let closeCountdownInterval = null;
+
+// Ticks a live "Closes in Xm Ys" countdown, synced to the server's
+// clock (pool.serverTimeNow) rather than the device's own clock,
+// which may be off.
+function startCloseCountdown(pool) {
+  if (closeCountdownInterval) clearInterval(closeCountdownInterval);
+  const el = document.getElementById("close-countdown");
+  if (!el) return;
+  if (!pool.closeTime || !pool.serverTimeNow || pool.status !== "Open") {
+    el.textContent = "";
+    return;
+  }
+  const clockOffset = pool.serverTimeNow - Math.floor(Date.now() / 1000); // server - local
+  function tick() {
+    const nowServerEstimate = Math.floor(Date.now() / 1000) + clockOffset;
+    const remaining = pool.closeTime - nowServerEstimate;
+    if (remaining <= 0) {
+      el.textContent = "Betting closed";
+      clearInterval(closeCountdownInterval);
+      return;
+    }
+    const m = Math.floor(remaining / 60);
+    const s = remaining % 60;
+    el.textContent = `⏱ Closes in ${m}m ${String(s).padStart(2, "0")}s`;
+  }
+  tick();
+  closeCountdownInterval = setInterval(tick, 1000);
 }
 
 async function loadRunners(raceId) {
@@ -865,6 +913,21 @@ function renderRunnerList(horses, pool) {
     </div>`;
 }
 
+const LAST_STAKE_KEY = "radixArena_lastStake";
+
+function getLastStake() {
+  try {
+    const saved = parseFloat(localStorage.getItem(LAST_STAKE_KEY));
+    return saved > 0 ? saved : 10;
+  } catch (e) {
+    return 10;
+  }
+}
+
+function saveLastStake(amount) {
+  try { localStorage.setItem(LAST_STAKE_KEY, String(amount)); } catch (e) {}
+}
+
 function openBetModal(horseNumber, horseName) {
   if (!connectedAccount) {
     showStatusModal("Connect your wallet first (top right button).");
@@ -881,7 +944,7 @@ function openBetModal(horseNumber, horseName) {
     <div class="modal-card">
       <div class="modal-title">Bet on №${horseNumber} ${escapeHtml(horseName)}</div>
       <div class="modal-sub">Stake in XRD (testnet) — payout depends on final pool share.</div>
-      <input type="number" inputmode="decimal" class="modal-input" id="bet-stake-input" value="10" min="0.01" step="0.01">
+      <input type="number" inputmode="decimal" class="modal-input" id="bet-stake-input" value="${getLastStake()}" min="0.01" step="0.01">
       <div class="modal-actions">
         <button class="modal-btn cancel" id="bet-cancel-btn">Cancel</button>
         <button class="modal-btn confirm" id="bet-confirm-btn">Place Bet</button>
@@ -1334,12 +1397,58 @@ async function loadVolumeStat() {
   } catch {}
 }
 
+async function loadRecentWinners() {
+  try {
+    const res = await fetch(`${API_BASE}/api/races/today`);
+    const meetings = await res.json();
+    const finalized = [];
+    for (const m of meetings) {
+      for (const r of m.races) {
+        if (r.finalized && r.onChainRaceId) {
+          finalized.push({ course: m.course, time: r.time, onChainRaceId: r.onChainRaceId, resultSubmittedAt: r.resultSubmittedAt || 0 });
+        }
+      }
+    }
+    finalized.sort((a, b) => b.resultSubmittedAt - a.resultSubmittedAt);
+    const recent = finalized.slice(0, 8);
+    if (recent.length === 0) {
+      const el = document.getElementById("winners-ticker");
+      if (el) el.style.display = "none";
+      return;
+    }
+    const withResults = await Promise.all(recent.map(async (r) => {
+      try {
+        const res2 = await fetch(`${API_BASE}/api/onchain/race/${r.onChainRaceId}/pool`);
+        const data = await res2.json();
+        return data.result ? { ...r, winner: data.result.first } : null;
+      } catch {
+        return null;
+      }
+    }));
+    const valid = withResults.filter(Boolean);
+    const el = document.getElementById("winners-ticker");
+    if (!el) return;
+    if (valid.length === 0) {
+      el.style.display = "none";
+      return;
+    }
+    const items = valid.map(r => `🏆 №${escapeHtml(String(r.winner))} won ${escapeHtml(r.course)} ${escapeHtml(r.time)}`).join("   ·   ");
+    // Duplicated content + the -50% keyframe makes the marquee loop seamlessly.
+    el.innerHTML = `<div class="ticker-track">${items}   ·   ${items}</div>`;
+    el.style.display = "block";
+  } catch (err) {
+    console.error("loadRecentWinners error:", err);
+  }
+}
+
 loadRaces();
 loadVolumeStat();
 updateClockLabel();
+loadRecentWinners();
 // Refresh every 60s so the schedule stays current without a manual reload.
 setInterval(loadRaces, 60000);
 setInterval(updateClockLabel, 30000);
+setInterval(loadRecentWinners, 120000);
 </script>
 
 </body>
