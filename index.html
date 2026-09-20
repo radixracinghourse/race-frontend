@@ -820,15 +820,15 @@ function renderRunnerList(horses, pool) {
 
   slot.innerHTML = `
     <div class="list-card">
-      <div class="list-head">
-        <h3>Runners</h3>
-        <div style="display:flex; align-items:center; gap:10px;">
+      <div class="list-head" style="flex-direction:column; align-items:stretch; gap:6px;">
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+          <h3>Runners</h3>
           <div style="display:flex; background:var(--ov-06); border-radius:100px; padding:2px;">
             ${fmtBtn("decimal", "DEC")}
             ${fmtBtn("fractional", "FRAC")}
           </div>
-          <span>${horses.length} DECLARED${hasRealPool ? " · LIVE POOL" : ""}${pool ? ` · ${escapeHtml(pool.status).toUpperCase()}` : ""}</span>
         </div>
+        <span>${horses.length} DECLARED${hasRealPool ? " · LIVE POOL" : ""}${pool ? ` · ${escapeHtml(pool.status).toUpperCase()}` : ""}</span>
       </div>
       ${horses.map(h => {
         const stake = currentHorseStakes[h.number] ? parseFloat(currentHorseStakes[h.number]) : 0;
