@@ -798,20 +798,55 @@ async function loadRunners(raceId) {
 // does: weighted pool (3/2/1), using the ACTUAL on-chain stakes if
 // we have them yet, falling back to Racing Post's forecast odds
 // (clearly labeled) before any real money is in the pool.
+function getOddsFormat() {
+  try { return localStorage.getItem("radixArena_oddsFormat") || "decimal"; } catch (e) { return "decimal"; }
+}
+
+window.setOddsFormat = function setOddsFormat(fmt) {
+  try { localStorage.setItem("radixArena_oddsFormat", fmt); } catch (e) {}
+  if (window.__lastRunners) renderRunnerList(window.__lastRunners, window.__lastPool || null);
+};
+
 function renderRunnerList(horses, pool) {
   const slot = document.getElementById("runners-slot");
   const hasRealPool = pool && parseFloat(pool.totalPool) > 0;
   const timeHasPassed = pool && pool.closeTime && pool.serverTimeNow && pool.serverTimeNow >= pool.closeTime;
   const bettingOpen = pool && pool.status === "Open" && !timeHasPassed;
+  const oddsFormat = getOddsFormat();
+  const fmtBtn = (fmt, label) => {
+    const active = oddsFormat === fmt;
+    return `<button onclick="setOddsFormat('${fmt}')" style="border:none; cursor:pointer; padding:3px 9px; border-radius:100px; font-size:9.5px; font-weight:700; letter-spacing:0.03em; background:${active ? "var(--card)" : "transparent"}; color:${active ? "var(--txt)" : "var(--dim2)"};">${label}</button>`;
+  };
 
   slot.innerHTML = `
     <div class="list-card">
-      <div class="list-head"><h3>Runners</h3><span>${horses.length} DECLARED${hasRealPool ? " · LIVE POOL" : ""}${pool ? ` · ${escapeHtml(pool.status).toUpperCase()}` : ""}</span></div>
+      <div class="list-head">
+        <h3>Runners</h3>
+        <div style="display:flex; align-items:center; gap:10px;">
+          <div style="display:flex; background:var(--ov-06); border-radius:100px; padding:2px;">
+            ${fmtBtn("decimal", "DEC")}
+            ${fmtBtn("fractional", "FRAC")}
+          </div>
+          <span>${horses.length} DECLARED${hasRealPool ? " · LIVE POOL" : ""}${pool ? ` · ${escapeHtml(pool.status).toUpperCase()}` : ""}</span>
+        </div>
+      </div>
       ${horses.map(h => {
         const stake = currentHorseStakes[h.number] ? parseFloat(currentHorseStakes[h.number]) : 0;
-        const yieldLabel = hasRealPool
-          ? `<div class="yield-tag"><div class="y">${stake > 0 ? (parseFloat(pool.totalPool) / stake).toFixed(1) : "—"}×</div><div class="l">pool yield</div></div>`
-          : (h.forecastOdds ? `<div class="yield-tag"><div class="y">${h.forecastOdds}/1</div><div class="l">forecast</div></div>` : "");
+        let yieldLabel;
+        if (hasRealPool) {
+          if (stake > 0) {
+            const multiplier = parseFloat(pool.totalPool) / stake;
+            const display = oddsFormat === "decimal" ? `${multiplier.toFixed(2)}×` : `${Math.max(multiplier - 1, 0).toFixed(1)}/1`;
+            yieldLabel = `<div class="yield-tag"><div class="y">${display}</div><div class="l">pool yield</div></div>`;
+          } else {
+            yieldLabel = `<div class="yield-tag"><div class="y">—</div><div class="l">pool yield</div></div>`;
+          }
+        } else if (h.forecastOdds) {
+          const display = oddsFormat === "decimal" ? (h.forecastOdds + 1).toFixed(2) : `${h.forecastOdds}/1`;
+          yieldLabel = `<div class="yield-tag"><div class="y">${display}</div><div class="l">forecast</div></div>`;
+        } else {
+          yieldLabel = "";
+        }
         const isSelected = selectedHorses.some(s => s.number === h.number);
         const betButton = bettingOpen
           ? `<button onclick="toggleHorseSelection(${h.number}, '${escapeHtml(h.name).replace(/'/g, "\\'")}')" class="modal-btn ${isSelected ? "cancel" : "confirm"}" style="width:auto; padding:8px 14px; font-size:11px; margin-left:8px;">${isSelected ? "✓ PICKED" : "PICK"}</button>`
