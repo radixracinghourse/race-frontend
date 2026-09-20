@@ -5,6 +5,16 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Radix Arena</title>
 <link rel="icon" type="image/png" href="/file_00000000f8cc8208b4cf342c8b3b67c3.png">
+<script>
+  // Apply saved theme before first paint to avoid a flash of the
+  // wrong theme.
+  (function () {
+    try {
+      var t = localStorage.getItem("radixArena_theme") || "dark";
+      document.documentElement.setAttribute("data-theme", t);
+    } catch (e) {}
+  })();
+</script>
 <style>
   @import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap');
 
@@ -12,7 +22,7 @@
     --bg:#0b0c10;
     --card:#14161c;
     --card-hi:#1b1e26;
-    --line:rgba(255,255,255,0.08);
+    --line:var(--ov-08);
     --txt:#f4f4f2;
     --dim:rgba(244,244,242,0.55);
     --dim2:rgba(244,244,242,0.35);
@@ -21,6 +31,33 @@
     --gold:#f0b93d;
     --teal:#33d3a8;
     --blue:#4f8cff;
+    --ov-05:var(--ov-05);
+    --ov-06:var(--ov-06);
+    --ov-07:var(--ov-07);
+    --ov-08:var(--ov-08);
+    --ov-12:var(--ov-12);
+    --ov-15:var(--ov-15);
+    --ov-25:var(--ov-25);
+    --ov-30:var(--ov-30);
+    --ov-90:var(--ov-90);
+  }
+  :root[data-theme="light"]{
+    --bg:#f5f5f7;
+    --card:#ffffff;
+    --card-hi:#eceef2;
+    --line:rgba(0,0,0,0.08);
+    --txt:#14161c;
+    --dim:rgba(20,22,28,0.6);
+    --dim2:rgba(20,22,28,0.4);
+    --ov-05:rgba(0,0,0,0.05);
+    --ov-06:rgba(0,0,0,0.06);
+    --ov-07:rgba(0,0,0,0.07);
+    --ov-08:rgba(0,0,0,0.08);
+    --ov-12:rgba(0,0,0,0.10);
+    --ov-15:rgba(0,0,0,0.12);
+    --ov-25:rgba(0,0,0,0.18);
+    --ov-30:rgba(0,0,0,0.22);
+    --ov-90:rgba(0,0,0,0.85);
   }
   *{box-sizing:border-box; margin:0; padding:0;}
   body{
@@ -95,7 +132,7 @@
   .matchup{display:flex; align-items:center; gap:14px; margin-top:18px;}
   .badge{
     width:58px; height:58px; border-radius:50%;
-    border:2.5px solid rgba(255,255,255,0.9);
+    border:2.5px solid var(--ov-90);
     overflow:hidden; flex:0 0 auto;
     display:flex; align-items:center; justify-content:center;
     background:var(--card-hi);
@@ -103,7 +140,7 @@
   .badge img{width:100%; height:100%; object-fit:cover;}
   .vmark{
     width:26px; height:26px; border-radius:50%;
-    background:rgba(255,255,255,0.12); border:1px solid rgba(255,255,255,0.3);
+    background:var(--ov-12); border:1px solid var(--ov-30);
     display:flex; align-items:center; justify-content:center;
     font-size:10px; font-weight:700; flex:0 0 auto;
   }
@@ -111,13 +148,13 @@
   .matchup-names div{font-size:19px; font-weight:800; line-height:1.3;}
   .matchup-meta{display:flex; align-items:center; gap:8px; margin-top:10px;}
   .meta-chip{
-    font-size:11px; color:var(--dim); background:rgba(255,255,255,0.06);
+    font-size:11px; color:var(--dim); background:var(--ov-06);
     padding:4px 9px; border-radius:7px; font-family:'JetBrains Mono', monospace;
   }
 
   .odds-row{display:flex; gap:10px; margin-top:16px;}
   .odds-pill{
-    flex:1; background:rgba(255,255,255,0.06); border:1px solid var(--line);
+    flex:1; background:var(--ov-06); border:1px solid var(--line);
     border-radius:14px; padding:12px 14px;
   }
   .odds-pill .k{font-size:10.5px; color:var(--dim); text-transform:uppercase; letter-spacing:0.03em;}
@@ -127,7 +164,7 @@
 
   .kickoff-strip{
     display:flex; justify-content:center; margin-top:16px;
-    background:rgba(255,255,255,0.05); border-radius:100px;
+    background:var(--ov-05); border-radius:100px;
     padding:9px 16px; font-size:12.5px; font-weight:600;
   }
   .kickoff-strip b{color:var(--gold); margin-left:6px;}
@@ -140,7 +177,7 @@
   .list-head h3{font-size:15.5px; font-weight:700;}
   .list-head span{font-size:10.5px; color:var(--dim2); font-family:'JetBrains Mono', monospace;}
   .runner{display:flex; align-items:center; gap:12px; padding:11px 18px; border-top:1px solid var(--line);}
-  .runner-photo{width:42px; height:42px; border-radius:50%; object-fit:cover; border:2px solid rgba(255,255,255,0.15);}
+  .runner-photo{width:42px; height:42px; border-radius:50%; object-fit:cover; border:2px solid var(--ov-15);}
   .runner-info{flex:1; min-width:0;}
   .runner-name{font-size:14px; font-weight:700;}
   .runner-sub{font-size:10.5px; color:var(--dim); margin-top:1px;}
@@ -148,7 +185,7 @@
   .form-dots span{
     width:14px; height:14px; border-radius:4px; font-size:8px;
     display:flex; align-items:center; justify-content:center;
-    background:rgba(255,255,255,0.07); color:var(--dim);
+    background:var(--ov-07); color:var(--dim);
     font-family:'JetBrains Mono', monospace;
   }
   .form-dots span.win{background:var(--teal); color:#062018; font-weight:700;}
@@ -171,7 +208,7 @@
     font-weight:800; font-size:15px;
     box-shadow:0 8px 24px rgba(124,92,255,0.35);
   }
-  .fab .badge-count{background:rgba(255,255,255,0.25); border-radius:100px; padding:2px 8px; font-size:12px;}
+  .fab .badge-count{background:var(--ov-25); border-radius:100px; padding:2px 8px; font-size:12px;}
 
   .modal-overlay{
     position:fixed; inset:0; background:rgba(0,0,0,0.7);
@@ -186,7 +223,7 @@
   .modal-title{font-size:16px; font-weight:800; margin-bottom:4px;}
   .modal-sub{font-size:12.5px; color:var(--dim); margin-bottom:16px;}
   .modal-input{
-    width:100%; background:rgba(255,255,255,0.06); border:1px solid var(--line);
+    width:100%; background:var(--ov-06); border:1px solid var(--line);
     border-radius:12px; padding:14px; color:var(--txt); font-size:18px;
     font-family:'JetBrains Mono', monospace; margin-bottom:14px;
   }
@@ -195,11 +232,11 @@
     flex:1; padding:14px; border-radius:12px; border:none;
     font-weight:800; font-size:14px; text-align:center;
   }
-  .modal-btn.cancel{background:rgba(255,255,255,0.08); color:var(--txt);}
+  .modal-btn.cancel{background:var(--ov-08); color:var(--txt);}
   .modal-btn.confirm{background:linear-gradient(90deg, var(--grad1), var(--grad2)); color:#fff;}
   .modal-status{font-size:13px; text-align:center; padding:10px 0; color:var(--dim);}
   .bet-disabled{
-    background:rgba(255,255,255,0.06); color:var(--dim2);
+    background:var(--ov-06); color:var(--dim2);
     border:none; border-radius:8px; padding:8px 12px; font-size:11px; margin-left:8px;
   }
   .burn-btn{
@@ -216,7 +253,7 @@
     padding:14px 18px; border-radius:100px; font-weight:800; font-size:14px;
     box-shadow:0 8px 24px rgba(124,92,255,0.35); z-index:90;
   }
-  .multi-bar button{background:rgba(255,255,255,0.25); border:none; color:#fff; padding:8px 16px; border-radius:100px; font-weight:800; font-size:12px;}
+  .multi-bar button{background:var(--ov-25); border:none; color:#fff; padding:8px 16px; border-radius:100px; font-weight:800; font-size:12px;}
 
   footer{
     padding:20px 18px 0; text-align:center; font-size:10px; color:var(--dim2);
@@ -232,7 +269,11 @@
       <img src="/file_00000000f8cc8208b4cf342c8b3b67c3.png" alt="Radix Arena" style="width:32px; height:32px; border-radius:10px; object-fit:cover;">
       <div class="brand-name">Radix Arena</div>
     </div>
-    <radix-connect-button></radix-connect-button>
+    <div style="display:flex; align-items:center; gap:10px;">
+      <button id="theme-toggle-btn" onclick="toggleTheme()" aria-label="Toggle light/dark theme"
+        style="background:var(--ov-08); border:1px solid var(--line); color:var(--txt); width:34px; height:34px; border-radius:50%; font-size:15px; cursor:pointer; line-height:1;">🌙</button>
+      <radix-connect-button></radix-connect-button>
+    </div>
   </header>
 
   <div class="tabs">
@@ -884,7 +925,7 @@ window.showPnlModal = function showPnlModal() {
     const label = h.outcome === "won"
       ? `+${(h.payout || 0).toFixed(2)} XRD`
       : (h.outcome === "lost" ? `-${parseFloat(h.stake).toFixed(2)} XRD` : "Settled");
-    return `<div style="display:flex; justify-content:space-between; padding:8px 0; border-bottom:1px solid rgba(255,255,255,0.06); font-size:12px;">
+    return `<div style="display:flex; justify-content:space-between; padding:8px 0; border-bottom:1px solid var(--ov-06); font-size:12px;">
       <span>Race #${escapeHtml(String(h.raceId))} — Horse №${escapeHtml(String(h.horseId))}</span>
       <span style="color:${color}; font-weight:700;">${label}</span>
     </div>`;
@@ -904,10 +945,28 @@ window.showPnlModal = function showPnlModal() {
 window.showContractLinkModal = function showContractLinkModal() {
   showInfoModal("View on Stokenet", `
     <p>Radix Arena runs entirely on a public smart contract on Radix\'s Stokenet test network. You can inspect every race, bet, and result directly on the ledger — nothing is hidden.</p>
-    <p style="word-break:break-all; font-family:\'JetBrains Mono\', monospace; font-size:11px; background:rgba(255,255,255,0.05); padding:8px; border-radius:8px;">${RACE_MARKET_COMPONENT}</p>
+    <p style="word-break:break-all; font-family:\'JetBrains Mono\', monospace; font-size:11px; background:var(--ov-05); padding:8px; border-radius:8px;">${RACE_MARKET_COMPONENT}</p>
     <p style="text-align:center; margin-top:14px;"><a href="${EXPLORER_BASE}/component/${RACE_MARKET_COMPONENT}" target="_blank" rel="noopener" style="color:var(--blue); text-decoration:none; font-weight:700;">Open contract on Stokenet Explorer ↗</a></p>
   `);
 };
+
+function applyTheme(theme) {
+  document.documentElement.setAttribute("data-theme", theme);
+  const btn = document.getElementById("theme-toggle-btn");
+  if (btn) btn.textContent = theme === "light" ? "🌙" : "☀️";
+}
+
+window.toggleTheme = function toggleTheme() {
+  const current = document.documentElement.getAttribute("data-theme") || "dark";
+  const next = current === "light" ? "dark" : "light";
+  try { localStorage.setItem("radixArena_theme", next); } catch (e) {}
+  applyTheme(next);
+};
+
+// Sync the toggle button's icon with whatever theme the early
+// head script already applied (it can't touch the button itself,
+// since this DOM doesn't exist yet at that point).
+applyTheme(document.documentElement.getAttribute("data-theme") || "dark");
 
 let activeFilter = "all";
 let lastMeetingsData = [];
