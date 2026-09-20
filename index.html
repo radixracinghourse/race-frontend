@@ -162,6 +162,15 @@
   .odds-pill.a .v{color:var(--blue);}
   .odds-pill.b .v{color:var(--grad1);}
 
+  /* The hero card always sits on a dimmed photo (see .scrim), never
+     on the page's base background, so its text must stay light
+     regardless of the light/dark theme toggle — otherwise dark-mode
+     theme colors turn near-invisible over the photo in light mode. */
+  .card-photo .card-title{color:#f4f4f2;}
+  .card-photo .card-sub{color:rgba(244,244,242,0.65);}
+  .card-photo .odds-pill{background:rgba(255,255,255,0.08); border-color:rgba(255,255,255,0.15);}
+  .card-photo .odds-pill .k{color:rgba(244,244,242,0.55);}
+
   .kickoff-strip{
     display:flex; justify-content:center; margin-top:16px;
     background:var(--ov-05); border-radius:100px;
@@ -556,7 +565,7 @@ function renderHero(meeting, race) {
           <div class="card-title">${escapeHtml(meeting.course)}<br>${escapeHtml(race.time)} ${escapeHtml(race.title)}</div>
           <div class="card-sub">${race.raceClass ? `Class ${escapeHtml(race.raceClass)} · ` : ""}${escapeHtml(race.distance || "")} · ${escapeHtml(meeting.going || "")} · ${race.runners ?? "?"} runners</div>
           <div id="pool-strip" class="odds-row" style="margin-top:16px;"></div>
-          <div id="volume-stat" style="margin-top:10px; font-size:11px; color:var(--dim); text-align:center;"></div>
+          <div id="volume-stat" style="margin-top:10px; font-size:11px; color:rgba(244,244,242,0.55); text-align:center;"></div>
         </div>
       </div>
     </div>`;
