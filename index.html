@@ -348,7 +348,7 @@
   <div class="content-grid">
     <div class="grid-hero">
       <div class="section-pad" style="display:flex; align-items:center; justify-content:space-between;">
-        <div class="eyebrow blue">Top of the Card</div>
+        <div class="eyebrow blue" id="hero-eyebrow">Top of the Card</div>
         <button id="theme-toggle-btn" onclick="toggleTheme()" aria-label="Toggle light/dark theme" class="theme-switch">
           <span class="theme-switch-knob" id="theme-toggle-knob">🌙</span>
         </button>
@@ -1294,6 +1294,8 @@ function applyFilterAndRender() {
     renderResultsView();
     return;
   }
+  const eyebrow = document.getElementById("hero-eyebrow");
+  if (eyebrow) eyebrow.style.display = "";
   document.getElementById("runners-slot").innerHTML = "";
 
   const filtered = lastMeetingsData.filter(m => meetingMatchesFilter(m, activeFilter));
@@ -1309,8 +1311,9 @@ function applyFilterAndRender() {
 }
 
 async function renderResultsView() {
-  document.getElementById("hero-slot").innerHTML =
-    `<div class="list-card" style="padding:8px 16px;">${skeletonRows(3)}</div>`;
+  const eyebrow = document.getElementById("hero-eyebrow");
+  if (eyebrow) eyebrow.style.display = "none";
+  document.getElementById("hero-slot").innerHTML = "";
   document.getElementById("card-title").textContent = "";
   document.getElementById("today-card-list").innerHTML = "";
   document.getElementById("runners-slot").innerHTML = "";
