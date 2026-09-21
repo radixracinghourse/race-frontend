@@ -126,6 +126,18 @@
     from{transform:translateX(0);}
     to{transform:translateX(-50%);}
   }
+  @keyframes confetti-fall{
+    to{transform:translateY(110vh) rotate(720deg); opacity:0;}
+  }
+  .skeleton{
+    background:linear-gradient(90deg, var(--ov-06) 25%, var(--ov-12) 37%, var(--ov-06) 63%);
+    background-size:400% 100%; animation:skeleton-shimmer 1.4s ease infinite;
+    border-radius:8px;
+  }
+  @keyframes skeleton-shimmer{
+    0%{background-position:100% 50%;}
+    100%{background-position:0% 50%;}
+  }
 
   .section-pad{padding:16px 18px 0;}
   .eyebrow{font-size:11px; font-weight:700; letter-spacing:0.06em; text-transform:uppercase;}
@@ -354,7 +366,34 @@
         <div class="list-card">
           <div class="list-head"><h3 id="card-title">Today's Card</h3><span id="uk-time-label">UK / IRELAND</span></div>
           <div id="today-card-list">
-            <div class="up-row"><div class="up-info" style="color:var(--dim); font-size:12px;">Loading races…</div></div>
+            <div style="display:flex; align-items:center; gap:12px; padding:10px 0;">
+          <div class="skeleton" style="width:40px; height:40px; border-radius:50%; flex-shrink:0;"></div>
+          <div style="flex:1;">
+            <div class="skeleton" style="width:70%; height:12px; margin-bottom:6px;"></div>
+            <div class="skeleton" style="width:45%; height:9px;"></div>
+          </div>
+        </div>
+        <div style="display:flex; align-items:center; gap:12px; padding:10px 0;">
+          <div class="skeleton" style="width:40px; height:40px; border-radius:50%; flex-shrink:0;"></div>
+          <div style="flex:1;">
+            <div class="skeleton" style="width:70%; height:12px; margin-bottom:6px;"></div>
+            <div class="skeleton" style="width:45%; height:9px;"></div>
+          </div>
+        </div>
+        <div style="display:flex; align-items:center; gap:12px; padding:10px 0;">
+          <div class="skeleton" style="width:40px; height:40px; border-radius:50%; flex-shrink:0;"></div>
+          <div style="flex:1;">
+            <div class="skeleton" style="width:70%; height:12px; margin-bottom:6px;"></div>
+            <div class="skeleton" style="width:45%; height:9px;"></div>
+          </div>
+        </div>
+        <div style="display:flex; align-items:center; gap:12px; padding:10px 0;">
+          <div class="skeleton" style="width:40px; height:40px; border-radius:50%; flex-shrink:0;"></div>
+          <div style="flex:1;">
+            <div class="skeleton" style="width:70%; height:12px; margin-bottom:6px;"></div>
+            <div class="skeleton" style="width:45%; height:9px;"></div>
+          </div>
+        </div>
           </div>
         </div>
       </div>
@@ -421,7 +460,7 @@ async function loadMyBets() {
   const slot = document.getElementById("my-bets-slot");
   if (!connectedAccount) { slot.innerHTML = ""; return; }
 
-  slot.innerHTML = `<div class="list-card" style="padding:16px; text-align:center; color:var(--dim); font-size:12px;">Loading your bets…</div>`;
+  slot.innerHTML = `<div class="list-card" style="padding:8px 16px;">${skeletonRows(2)}</div>`;
 
   try {
     const details = await gatewayApi.state.getEntityDetailsVaultAggregated(connectedAccount);
@@ -543,6 +582,9 @@ CALL_METHOD
       }
       const outcome = payout === null ? "unknown" : (payout > 0.001 ? "won" : "lost");
       markBetSettled(localId, outcome, payout);
+      if (outcome === "won") { playWinSound(); triggerConfetti(); }
+      else if (outcome === "lost") playBurnSound();
+      else playBetSound();
       await loadMyBets();
       const msg = outcome === "won" ? `Claimed! +${payout.toFixed(2)} XRD`
         : (outcome === "lost" ? "Ticket burned." : "Done! Ticket settled.");
@@ -586,6 +628,8 @@ CALL_METHOD
       console.error("Transaction error detail:", JSON.stringify(result.error));
       showStatusModal("Failed: " + (result.error?.message || result.error?.error || JSON.stringify(result.error)));
     } else {
+      saveLastStake(stake);
+      playBetSound();
       await loadPool(window.__lastRaceId);
       if (connectedAccount) await loadMyBets();
       showStatusModal("Bet placed successfully!", result.value?.transactionIntentHash);
@@ -600,6 +644,17 @@ function escapeHtml(str) {
   const div = document.createElement("div");
   div.textContent = str ?? "";
   return div.innerHTML;
+}
+
+function skeletonRows(n) {
+  return Array.from({ length: n }, () => `
+    <div style="display:flex; align-items:center; gap:12px; padding:10px 0;">
+      <div class="skeleton" style="width:40px; height:40px; border-radius:50%; flex-shrink:0;"></div>
+      <div style="flex:1;">
+        <div class="skeleton" style="width:70%; height:12px; margin-bottom:6px;"></div>
+        <div class="skeleton" style="width:45%; height:9px;"></div>
+      </div>
+    </div>`).join("");
 }
 
 function renderHero(meeting, race) {
@@ -760,6 +815,7 @@ CALL_METHOD
     } else {
       selectedHorses = [];
       renderMultiBar();
+      playBetSound();
       await loadPool(window.__lastRaceId);
       if (connectedAccount) await loadMyBets();
       showStatusModal(`${stakes.length} bet(s) placed successfully!`, result.value?.transactionIntentHash);
@@ -827,7 +883,7 @@ function startCloseCountdown(pool) {
 
 async function loadRunners(raceId) {
   const slot = document.getElementById("runners-slot");
-  slot.innerHTML = `<div class="list-card" style="padding:18px; text-align:center; color:var(--dim); font-size:12px;">Loading runners…</div>`;
+  slot.innerHTML = `<div class="list-card" style="padding:8px 18px;">${skeletonRows(5)}</div>`;
   try {
     const res = await fetch(`${API_BASE}/api/races/${raceId}/card`);
     const data = await res.json();
@@ -1136,6 +1192,67 @@ window.showTermsModal = function showTermsModal() {
   if (!dontShow) showTermsModal();
 })();
 
+// Small synthesized chimes (Web Audio API) — no external audio
+// files needed, so nothing to load/host.
+let _audioCtx = null;
+function getAudioCtx() {
+  try {
+    if (!_audioCtx) _audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    return _audioCtx;
+  } catch (e) {
+    return null;
+  }
+}
+
+function playTone(freqStart, freqEnd, duration, volume) {
+  const ctx = getAudioCtx();
+  if (!ctx) return;
+  try {
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    o.connect(g); g.connect(ctx.destination);
+    o.type = "sine";
+    o.frequency.setValueAtTime(freqStart, ctx.currentTime);
+    o.frequency.exponentialRampToValueAtTime(freqEnd, ctx.currentTime + duration);
+    g.gain.setValueAtTime(volume, ctx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + duration);
+    o.start();
+    o.stop(ctx.currentTime + duration);
+  } catch (e) {}
+}
+
+function playBetSound() {
+  playTone(700, 1000, 0.18, 0.12);
+}
+
+function playWinSound() {
+  playTone(600, 1200, 0.15, 0.12);
+  setTimeout(() => playTone(900, 1500, 0.2, 0.12), 120);
+}
+
+function playBurnSound() {
+  playTone(420, 220, 0.22, 0.09);
+}
+
+function triggerConfetti() {
+  const colors = ["#ff5f7e", "#7c5cff", "#f0b93d", "#33d3a8", "#4f8cff"];
+  const container = document.createElement("div");
+  container.style.cssText = "position:fixed; inset:0; pointer-events:none; z-index:9999; overflow:hidden;";
+  document.body.appendChild(container);
+  for (let i = 0; i < 60; i++) {
+    const piece = document.createElement("div");
+    const color = colors[Math.floor(Math.random() * colors.length)];
+    const left = Math.random() * 100;
+    const size = 6 + Math.random() * 6;
+    const duration = 1.8 + Math.random() * 1.2;
+    const delay = Math.random() * 0.3;
+    const rotate = Math.random() * 360;
+    piece.style.cssText = `position:absolute; top:-20px; left:${left}vw; width:${size}px; height:${size * 0.6}px; background:${color}; opacity:0.9; transform:rotate(${rotate}deg); animation: confetti-fall ${duration}s ease-in ${delay}s forwards;`;
+    container.appendChild(piece);
+  }
+  setTimeout(() => container.remove(), 3200);
+}
+
 function applyTheme(theme) {
   document.documentElement.setAttribute("data-theme", theme);
   const knob = document.getElementById("theme-toggle-knob");
@@ -1193,7 +1310,7 @@ function applyFilterAndRender() {
 
 async function renderResultsView() {
   document.getElementById("hero-slot").innerHTML =
-    `<div class="list-card" style="padding:16px; text-align:center; color:var(--dim); font-size:12px;">Loading results…</div>`;
+    `<div class="list-card" style="padding:8px 16px;">${skeletonRows(3)}</div>`;
   document.getElementById("card-title").textContent = "";
   document.getElementById("today-card-list").innerHTML = "";
   document.getElementById("runners-slot").innerHTML = "";
