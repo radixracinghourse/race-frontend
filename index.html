@@ -1489,14 +1489,25 @@ function findNextUpcomingRace(meetings) {
 async function loadRaces() {
   try {
     const res = await fetch(`${API_BASE}/api/races/today`);
+    if (!res.ok) {
+      throw new Error(res.status === 429 ? "Server is busy, retrying shortly…" : `Server error (${res.status})`);
+    }
     const meetings = await res.json();
     lastMeetingsData = meetings;
 
     document.getElementById("card-title").textContent = `Today's Card (${meetings.length} meetings)`;
     applyFilterAndRender();
   } catch (err) {
-    document.getElementById("today-card-list").innerHTML =
-      `<div class="up-row"><div class="up-info" style="color:var(--dim); font-size:12px;">Failed to load races: ${escapeHtml(err.message)}</div></div>`;
+    // Keep whatever was already on screen rather than wiping it with
+    // an error box — this runs every 60s, so a single blip shouldn't
+    // nuke a perfectly good previous render. Only show a message if
+    // we\'ve never successfully loaded anything yet.
+    if (lastMeetingsData.length === 0) {
+      document.getElementById("today-card-list").innerHTML =
+        `<div class="up-row"><div class="up-info" style="color:var(--dim); font-size:12px;">${escapeHtml(err.message)}</div></div>`;
+    } else {
+      console.error("loadRaces refresh failed, keeping previous data:", err.message);
+    }
   }
 }
 
