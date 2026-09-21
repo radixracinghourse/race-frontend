@@ -1524,7 +1524,7 @@ async function loadVolumeStat() {
     const res = await fetch(`${API_BASE}/api/stats/total-volume`);
     const data = await res.json();
     const el = document.getElementById("volume-stat");
-    if (el) el.textContent = `${parseFloat(data.totalVolume).toFixed(1)} XRD wagered across ${data.raceCount} races`;
+    if (el) el.textContent = `${parseFloat(data.totalVolume).toFixed(1)} XRD wagered across ${data.raceCount} races (last 7 days)`;
   } catch {}
 }
 
