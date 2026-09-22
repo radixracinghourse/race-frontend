@@ -456,6 +456,140 @@ let currentOnChainRaceId = null;
 
 window.openBetModal = openBetModal;
 
+let selectedBetIds = [];
+window.__lastBetsData = null;
+
+// Parimutuel payout for one ticket: its weighted share (3/2/1 for
+// 1st/2nd/3rd) of the finalized pool, based on the AGGREGATE stake
+// on its horse (not just this ticket) vs the other placing horses.
+function estimatePayout(bet, info) {
+  if (!info || info.status !== "Finalized" || !info.result) return null;
+  const { first, second, third } = info.result;
+  const stakeOf = (h) => parseFloat(info.horseStakes?.[h] || 0);
+  const weightedTotal = 3 * stakeOf(first) + 2 * stakeOf(second) + 1 * stakeOf(third);
+  let weight = 0;
+  if (String(bet.horseId) === String(first)) weight = 3;
+  else if (String(bet.horseId) === String(second)) weight = 2;
+  else if (String(bet.horseId) === String(third)) weight = 1;
+  if (weight === 0 || weightedTotal <= 0) return 0;
+  const finalizedPool = parseFloat(info.finalizedPool || 0);
+  return (weight * parseFloat(bet.stake)) / weightedTotal * finalizedPool;
+}
+
+window.toggleBetSelection = function toggleBetSelection(localId) {
+  const idx = selectedBetIds.indexOf(localId);
+  if (idx >= 0) selectedBetIds.splice(idx, 1);
+  else selectedBetIds.push(localId);
+  renderBetsBulkBar();
+};
+
+window.selectAllWinners = function selectAllWinners() {
+  if (!window.__lastBetsData) return;
+  const { bets, raceInfo } = window.__lastBetsData;
+  selectedBetIds = bets.filter(b => {
+    const info = raceInfo[b.raceId];
+    return info && info.status === "Finalized" && info.result &&
+      [info.result.first, info.result.second, info.result.third].includes(b.horseId);
+  }).map(b => b.localId);
+  loadMyBets();
+};
+
+window.selectAllLosers = function selectAllLosers() {
+  if (!window.__lastBetsData) return;
+  const { bets, raceInfo } = window.__lastBetsData;
+  selectedBetIds = bets.filter(b => {
+    const info = raceInfo[b.raceId];
+    return info && info.status === "Finalized" && info.result &&
+      ![info.result.first, info.result.second, info.result.third].includes(b.horseId);
+  }).map(b => b.localId);
+  loadMyBets();
+};
+
+window.clearBetSelection = function clearBetSelection() {
+  selectedBetIds = [];
+  loadMyBets();
+};
+
+function renderBetsBulkBar() {
+  let bar = document.getElementById("bets-bulk-bar");
+  if (selectedBetIds.length === 0) {
+    if (bar) bar.remove();
+    return;
+  }
+  if (!bar) {
+    bar = document.createElement("div");
+    bar.id = "bets-bulk-bar";
+    bar.className = "multi-bar";
+    document.body.appendChild(bar);
+  }
+  bar.innerHTML = `<span>${selectedBetIds.length} selected</span><button onclick="settleSelectedBets()">Settle Selected</button>`;
+}
+
+window.settleSelectedBets = async function settleSelectedBets() {
+  if (!connectedAccount || selectedBetIds.length === 0) return;
+  const ids = [...selectedBetIds];
+
+  let manifest = "";
+  ids.forEach((id, i) => {
+    manifest += `
+CALL_METHOD
+    Address("${connectedAccount}")
+    "withdraw_non_fungibles"
+    Address("${RECEIPT_RESOURCE}")
+    Array<NonFungibleLocalId>(NonFungibleLocalId("${id}"))
+;
+TAKE_ALL_FROM_WORKTOP
+    Address("${RECEIPT_RESOURCE}")
+    Bucket("receipt${i}")
+;
+CALL_METHOD
+    Address("${RACE_MARKET_COMPONENT}")
+    "claim"
+    Bucket("receipt${i}")
+;`;
+  });
+  manifest += `
+CALL_METHOD
+    Address("${connectedAccount}")
+    "deposit_batch"
+    Expression("ENTIRE_WORKTOP")
+;`;
+
+  // Precompute each ticket\'s estimated payout from pool data we
+  // already have — a single aggregate balance-diff across a batched
+  // claim can\'t be cleanly attributed back to individual tickets.
+  const estimates = {};
+  if (window.__lastBetsData) {
+    const { bets, raceInfo } = window.__lastBetsData;
+    for (const b of bets) {
+      if (ids.includes(b.localId)) estimates[b.localId] = estimatePayout(b, raceInfo[b.raceId]) || 0;
+    }
+  }
+
+  try {
+    const result = await rdt.walletApi.sendTransaction({ transactionManifest: manifest.trim() });
+    if (result.isErr()) {
+      showStatusModal("Transaction failed or was cancelled.");
+      return;
+    }
+    let anyWon = false;
+    for (const id of ids) {
+      const est = estimates[id] ?? 0;
+      const outcome = est > 0.001 ? "won" : "lost";
+      if (outcome === "won") anyWon = true;
+      markBetSettled(id, outcome, est);
+    }
+    if (anyWon) { playWinSound(); triggerConfetti(); } else { playBurnSound(); }
+    selectedBetIds = [];
+    await loadMyBets();
+    const totalEst = ids.reduce((sum, id) => sum + (estimates[id] || 0), 0);
+    showStatusModal(`Settled ${ids.length} ticket(s)${totalEst > 0.001 ? ` — est. +${totalEst.toFixed(2)} XRD` : ""}`, result.value?.transactionIntentHash);
+  } catch (err) {
+    console.error("settleSelectedBets error:", err);
+    showStatusModal("Something went wrong: " + err.message);
+  }
+};
+
 async function loadMyBets() {
   const slot = document.getElementById("my-bets-slot");
   if (!connectedAccount) { slot.innerHTML = ""; return; }
@@ -470,6 +604,8 @@ async function loadMyBets() {
 
     if (!receiptVault || receiptVault.vaults.items[0]?.total_count === "0") {
       slot.innerHTML = `<div class="list-card" style="padding:16px; text-align:center; color:var(--dim); font-size:12px;">No bets placed yet.</div>`;
+      selectedBetIds = [];
+      renderBetsBulkBar();
       return;
     }
 
@@ -500,32 +636,53 @@ async function loadMyBets() {
       } catch { raceInfo[rid] = null; }
     }));
 
+    window.__lastBetsData = { bets, raceInfo };
+    // Drop selections for tickets that no longer exist (already settled elsewhere).
+    const currentIds = new Set(bets.map(b => b.localId));
+    selectedBetIds = selectedBetIds.filter(id => currentIds.has(id));
+
+    const anyFinalized = bets.some(b => raceInfo[b.raceId]?.status === "Finalized");
+
     slot.innerHTML = `
       <div class="list-card">
         <div class="list-head"><h3>My Bets</h3><span>${bets.length} TICKET${bets.length !== 1 ? "S" : ""}</span></div>
+        ${anyFinalized ? `
+        <div style="display:flex; gap:14px; padding:0 16px 10px; font-size:10.5px;">
+          <a href="javascript:void(0)" onclick="selectAllWinners()" style="color:var(--blue); text-decoration:none;">Select all winners</a>
+          <a href="javascript:void(0)" onclick="selectAllLosers()" style="color:var(--blue); text-decoration:none;">Select all losers</a>
+          ${selectedBetIds.length > 0 ? `<a href="javascript:void(0)" onclick="clearBetSelection()" style="color:var(--dim2); text-decoration:none;">Clear</a>` : ""}
+        </div>` : ""}
         ${bets.map(b => {
           const info = raceInfo[b.raceId];
           const finalized = info && info.status === "Finalized";
-          let buttonHtml;
+          const isSelected = selectedBetIds.includes(b.localId);
+          let buttonHtml, payoutHtml = "";
           if (!finalized) {
             buttonHtml = `<button class="bet-disabled" disabled>${info ? escapeHtml(info.status).toUpperCase() : "..."}</button>`;
           } else {
-            const won = info.result && [info.result.first, info.result.second, info.result.third].includes(b.horseId);
+            const est = estimatePayout(b, info) || 0;
+            const won = est > 0.001;
+            payoutHtml = won
+              ? `<div style="font-size:10.5px; color:#4ecb71; font-weight:700; margin-top:2px;">est. +${est.toFixed(2)} XRD</div>`
+              : `<div style="font-size:10.5px; color:#ff6b6b; font-weight:700; margin-top:2px;">-${parseFloat(b.stake).toFixed(2)} XRD</div>`;
             buttonHtml = won
               ? `<button onclick="claimBet('${b.localId}')" class="modal-btn confirm" style="width:auto; padding:8px 14px; font-size:11px;">CLAIM</button>`
               : `<button onclick="claimBet('${b.localId}')" class="burn-btn">BURN</button>`;
           }
           return `
           <div class="runner">
+            ${finalized ? `<input type="checkbox" onchange="toggleBetSelection('${b.localId}')" ${isSelected ? "checked" : ""} style="width:18px; height:18px; margin-right:2px; accent-color:var(--grad2); flex-shrink:0;">` : `<div style="width:18px; flex-shrink:0;"></div>`}
             <div class="runner-photo" style="background:var(--card-hi); display:flex; align-items:center; justify-content:center; font-weight:800;">№${b.horseId}</div>
             <div class="runner-info">
               <div class="runner-name">Race #${b.raceId} — Horse №${b.horseId}</div>
               <div class="runner-sub">Staked ${b.stake} XRD</div>
+              ${payoutHtml}
             </div>
             ${buttonHtml}
           </div>`;
         }).join("")}
       </div>`;
+    renderBetsBulkBar();
   } catch (err) {
     slot.innerHTML = `<div class="list-card" style="padding:16px; text-align:center; color:var(--dim); font-size:12px;">Failed to load bets: ${escapeHtml(err.message)}</div>`;
   }
