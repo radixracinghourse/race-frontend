@@ -525,6 +525,8 @@ let selectedRaceId = null; // race picked from Today's Card (null = next off)
 // Token the selected race accepts (XRD unless it is a token race).
 let currentPayment = { resource: null, symbol: "XRD", divisibility: 18, isXrd: true };
 const symOf = (info) => info?.token?.symbol || "XRD";
+let currentPoolToken = null; // null = XRD pool; otherwise a token resource address
+const tokenQuery = () => (currentPoolToken ? `?token=${encodeURIComponent(currentPoolToken)}` : "");
 
 window.openBetModal = openBetModal;
 
@@ -1037,10 +1039,11 @@ async function ensureRaceOpen() {
   overlay.innerHTML = `<div class="modal-card"><div class="modal-status">Opening this race for betting… (first bet only, ~10s)</div></div>`;
   document.body.appendChild(overlay);
   try {
-    const res = await fetch(`${API_BASE}/api/races/${encodeURIComponent(raceId)}/open`, { method: "POST" });
+    const res = await fetch(`${API_BASE}/api/races/${encodeURIComponent(raceId)}/open${tokenQuery()}`, { method: "POST" });
     const data = await res.json().catch(() => ({}));
     if (!res.ok || !data.onChainRaceId) throw new Error(data.error || `Could not open this race (HTTP ${res.status})`);
     if (window.__lastRaceId === raceId) currentOnChainRaceId = data.onChainRaceId;
+    renderPoolPicker(raceId);
     return data.onChainRaceId;
   } catch (err) {
     showStatusModal(err.message);
@@ -1076,7 +1079,8 @@ async function ensureHistoryMeetings() {
 function findRaceByOnChainId(onChainId) {
   for (const m of [...lastMeetingsData, ...historyMeetings]) {
     for (const r of m.races || []) {
-      if (r.onChainRaceId != null && String(r.onChainRaceId) === String(onChainId)) return { meeting: m, race: r };
+      const ids = [r.onChainRaceId, ...Object.values(r.tokenPools || {}).map(p => p.onChainRaceId)];
+      if (ids.some(id => id != null && String(id) === String(onChainId))) return { meeting: m, race: r };
     }
   }
   return null;
@@ -1181,14 +1185,17 @@ function renderHero(meeting, race, isPicked) {
           <div class="card-sub">${race.raceClass ? `Class ${escapeHtml(race.raceClass)} · ` : ""}${escapeHtml(race.distance || "")} · ${escapeHtml(meeting.going || "")} · ${race.runners ?? "?"} runners</div>
           <div style="margin-top:6px;"><a href="${shareUrl(`${race.time} ${meeting.course} is open for betting on Radix Arena 🏇 who's your pick?`, raceDeepLink(race.raceId))}" target="_blank" rel="noopener" style="font-size:11px; font-weight:700; color:rgba(244,244,242,0.85); text-decoration:none;">Share this race on 𝕏 ↗</a></div>
           <div id="close-countdown" style="margin-top:8px; font-size:12px; font-weight:700; color:rgba(244,244,242,0.85); font-family:'JetBrains Mono', monospace;"></div>
+          <div id="pool-picker" style="margin-top:14px;"></div>
           <div id="pool-strip" class="odds-row" style="margin-top:16px;"></div>
           <div id="volume-stat" style="margin-top:10px; font-size:11px; color:rgba(244,244,242,0.55); text-align:center;"></div>
         </div>
       </div>
     </div>`;
+  window.__heroExtraPools = race.extraPools || [];
   (async () => {
     await loadRunners(race.raceId);
     await loadPool(race.raceId);
+    renderPoolPicker(race.raceId);
     loadVolumeStat();
   })();
 }
@@ -1344,6 +1351,38 @@ CALL_METHOD
   }
 }
 
+// Pool cards: XRD + any token pools the operator added to this race.
+async function renderPoolPicker(raceId) {
+  const el = document.getElementById("pool-picker");
+  if (!el) return;
+  if (!(window.__heroExtraPools || []).length) { el.innerHTML = ""; return; }
+  let pools = [];
+  try { pools = await (await fetch(`${API_BASE}/api/races/${raceId}/pools`)).json(); } catch { return; }
+  if (window.__lastRaceId !== raceId || !Array.isArray(pools)) return;
+  el.innerHTML = `
+    <div style="font-size:10px; font-weight:700; letter-spacing:.08em; color:rgba(244,244,242,0.7); margin-bottom:6px;">CHOOSE A POOL</div>
+    <div style="display:flex; gap:8px; overflow-x:auto;">
+      ${pools.map(p => {
+        const res = p.token?.isXrd ? "" : p.paymentResource;
+        const active = (currentPoolToken || "") === res;
+        return `<button onclick="selectPool('${escapeHtml(res)}')" style="flex:1; min-width:96px; cursor:pointer; text-align:left; padding:10px 12px; border-radius:14px; border:1.5px solid ${active ? "#fff" : "rgba(255,255,255,0.18)"}; background:${active ? "rgba(255,255,255,0.18)" : "rgba(255,255,255,0.06)"}; color:#f4f4f2;">
+          <div style="font-size:11px; font-weight:800;">${escapeHtml(p.token?.symbol || "XRD")} POOL</div>
+          <div style="font-size:15px; font-weight:800; margin-top:2px;">${parseFloat(p.totalPool || 0).toFixed(1)}</div>
+        </button>`;
+      }).join("")}
+    </div>`;
+}
+
+window.selectPool = async function selectPool(resource) {
+  currentPoolToken = resource || null;
+  currentOnChainRaceId = null;
+  selectedHorses = [];
+  renderMultiBar();
+  const raceId = window.__lastRaceId;
+  await loadPool(raceId);
+  renderPoolPicker(raceId);
+};
+
 function poolStatusLabel(pool) {
   const off = pool.closeTime && pool.serverTimeNow && pool.serverTimeNow >= pool.closeTime;
   if (pool.status === "NotTracked") return off ? "Closed" : "Open";
@@ -1355,7 +1394,7 @@ function poolStatusLabel(pool) {
 async function loadPool(raceId) {
   window.__lastRaceId = raceId;
   try {
-    const res = await fetch(`${API_BASE}/api/races/${raceId}/pool`);
+    const res = await fetch(`${API_BASE}/api/races/${raceId}/pool${tokenQuery()}`);
     if (!res.ok) throw new Error((await res.json()).error || `HTTP ${res.status}`);
     const pool = await res.json();
     currentHorseStakes = pool.horseStakes || {};
@@ -1372,7 +1411,7 @@ async function loadPool(raceId) {
     if (strip) {
       strip.innerHTML = `
         <div class="odds-pill a"><div class="k">Total Pool</div><div class="v">${parseFloat(pool.totalPool).toFixed(1)} ${escapeHtml(currentPayment.symbol)}</div></div>
-        ${!currentPayment.isXrd ? `<div style="flex-basis:100%; font-size:11.5px; font-weight:700; text-align:center; color:#ffd166;">TOKEN RACE — this race takes bets in ${escapeHtml(currentPayment.symbol)} only</div>` : ""}
+        ${!currentPayment.isXrd ? `<div style="flex-basis:100%; font-size:11.5px; font-weight:700; text-align:center; color:#ffd166;">${escapeHtml(currentPayment.symbol)} POOL — bets and payouts in ${escapeHtml(currentPayment.symbol)} only</div>` : ""}
         <div class="odds-pill b"><div class="k">Status</div><div class="v">${escapeHtml(poolStatusLabel(pool))}</div></div>
         ${pool.status === "Cancelled" ? `<div style="flex-basis:100%; font-size:11.5px; color:rgba(244,244,242,0.85); text-align:center;">This race was cancelled — every bet on it can be refunded in full from My Bets.</div>` : ""}
         ${pool.status === "Finalized" ? `<div style="flex-basis:100%; font-size:11.5px; color:rgba(244,244,242,0.85); text-align:center;">Settled — winners can claim from My Bets.</div>` : ""}
@@ -1886,6 +1925,7 @@ function applyFilterAndRender() {
       selectedHorses = [];
       renderMultiBar();
       currentOnChainRaceId = null;
+      currentPoolToken = null;
     }
     window.__heroRaceId = String(upcoming.race.raceId);
     renderHero(upcoming.meeting, upcoming.race, Boolean(chosen));
@@ -2057,7 +2097,7 @@ function renderRaceRow(meeting, race) {
         <div class="up-course">${escapeHtml(meeting.course)} — ${escapeHtml(race.title)}</div>
         <div class="up-meta">${race.raceClass ? `Class ${escapeHtml(race.raceClass)} · ` : ""}${escapeHtml(meeting.going || "")} · ${race.runners ?? "?"} runners</div>
       </div>
-      ${race.token ? `<div class="bet-chip" style="background:#ffd166; color:#111;">${escapeHtml(race.token.symbol)}</div>` : ""}
+      ${(race.extraPools || []).map(p => `<div class="bet-chip" style="background:#ffd166; color:#111;">+${escapeHtml(p.symbol)}</div>`).join("")}
       ${upcoming ? `<div class="bet-chip">${isCurrent ? "VIEWING" : "BET ›"}</div>` : `<div class="up-n">OFF</div>`}
     </div>`;
 }
