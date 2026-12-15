@@ -778,7 +778,7 @@ async function loadMyBets() {
             const refund = isRefund(b, info);
             const won = est > 0.001;
             payoutHtml = refund
-              ? `<div style="font-size:10.5px; color:var(--blue); font-weight:700; margin-top:2px;">refund ${est.toFixed(2)} ${escapeHtml(symOf(info))}${info.status === "Cancelled" ? " (race cancelled)" : ""}</div>`
+              ? `<div style="font-size:10.5px; color:var(--blue); font-weight:700; margin-top:2px;">refund ${est.toFixed(2)} ${escapeHtml(symOf(info))} ${info.status === "Cancelled" ? "(race cancelled)" : info.refundAll ? "(nobody backed a placed horse)" : "(non-runner)"}</div>`
               : won
                 ? `<div style="font-size:10.5px; color:#4ecb71; font-weight:700; margin-top:2px;">est. +${est.toFixed(2)} ${escapeHtml(symOf(info))}</div>`
                 : `<div style="font-size:10.5px; color:#ff6b6b; font-weight:700; margin-top:2px;">-${parseFloat(b.stake).toFixed(2)} ${escapeHtml(symOf(info))}</div>`;
@@ -946,10 +946,10 @@ async function buildHistoryHtml() {
       <div class="list-card">
         <div class="list-head"><h3>Bet History</h3><span>${settled.length} SETTLED</span></div>
         ${tokenTabs}
-        <div style="display:grid; grid-template-columns:repeat(3,1fr); gap:8px; padding:0 18px 12px;">
-          <div><div class="lb-head">Wagered (${escapeHtml(symFor(historyToken))})</div><div style="font-weight:800;">${Number(t.wagered || 0).toFixed(2)}</div></div>
-          <div><div class="lb-head">Returned</div><div style="font-weight:800;">${Number(t.returned || 0).toFixed(2)}</div></div>
-          <div><div class="lb-head">Net</div><div style="font-weight:800; color:${net >= 0 ? "#4ecb71" : "#ff6b6b"};">${net >= 0 ? "+" : ""}${net.toFixed(2)}</div></div>
+        <div style="display:grid; grid-template-columns:repeat(3,1fr); gap:8px; padding:0 18px 12px; font-variant-numeric:tabular-nums;">
+          <div style="text-align:left;"><div class="lb-head">Wagered (${escapeHtml(symFor(historyToken))})</div><div style="font-weight:800;">${Number(t.wagered || 0).toFixed(2)}</div></div>
+          <div style="text-align:center;"><div class="lb-head">Returned</div><div style="font-weight:800;">${Number(t.returned || 0).toFixed(2)}</div></div>
+          <div style="text-align:right;"><div class="lb-head">Net</div><div style="font-weight:800; color:${net >= 0 ? "#4ecb71" : "#ff6b6b"};">${net >= 0 ? "+" : ""}${net.toFixed(2)}</div></div>
         </div>
         ${rows || `<div class="lb-row" style="grid-template-columns:1fr; color:var(--dim); text-align:center;">No settled ${escapeHtml(symFor(historyToken))} bets yet.</div>`}
       </div>`;
@@ -960,7 +960,8 @@ async function loadBetHistoryView() {
   renderAlertsCta();
   const slot = document.getElementById("bet-history-slot");
   if (!slot) return;
-  if (!connectedAccount) { slot.innerHTML = ""; return; }
+  // Shown on the Results and Leaders tabs only — the home page stays focused on betting.
+  if (!connectedAccount || !["results", "leaders"].includes(activeFilter)) { slot.innerHTML = ""; return; }
   if (historyLoading) return;
   historyLoading = true;
   try {
@@ -2005,6 +2006,7 @@ window.setFilter = function setFilter(filter, tabEl) {
 };
 
 function applyFilterAndRender() {
+  loadBetHistoryView();
   if (activeFilter === "results") {
     renderResultsView();
     return;
