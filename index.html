@@ -275,6 +275,15 @@
   .yield-tag .l{font-size:8px; color:var(--dim2); text-transform:uppercase;}
 
   .up-row{display:flex; align-items:center; gap:13px; padding:12px 18px; border-top:1px solid var(--line);}
+  .up-row.pickable{cursor:pointer; transition:background .15s;}
+  .up-row.pickable:hover{background:var(--ov-06);}
+  .up-row.current{background:var(--ov-06); box-shadow:inset 3px 0 0 var(--blue);}
+  .bet-chip{font-size:10px; font-weight:800; letter-spacing:.05em; padding:5px 10px; border-radius:100px; background:var(--blue); color:#fff; white-space:nowrap;}
+  .share-btn{display:inline-block; margin-top:10px; padding:8px 14px; border-radius:100px; background:#000; color:#fff; font-size:11.5px; font-weight:700; text-decoration:none; border:1px solid var(--line);}
+  .lb-row{display:flex; align-items:center; gap:10px; padding:10px 18px; border-top:1px solid var(--line); font-size:12px;}
+  .lb-rank{width:22px; font-weight:800; color:var(--dim2);}
+  .lb-addr{flex:1; font-family:'JetBrains Mono', monospace; font-size:11px; overflow:hidden; text-overflow:ellipsis;}
+  .lb-val{font-weight:800; white-space:nowrap;}
   .up-time{font-family:'JetBrains Mono', monospace; font-size:12.5px; color:var(--gold); width:42px;}
   .up-info{flex:1;}
   .up-course{font-size:13.5px; font-weight:600;}
@@ -371,6 +380,7 @@
     <div class="tab" onclick="setFilter('jumps', this)">Jumps</div>
     <div class="tab" onclick="setFilter('ireland', this)">Ireland</div>
     <div class="tab" onclick="setFilter('results', this)">Results</div>
+    <div class="tab" onclick="setFilter('leaders', this)">🏆 Leaders</div>
   </div>
 
   <div id="winners-ticker" class="winners-ticker" style="display:none;"></div>
@@ -508,6 +518,7 @@ try {
 }
 
 let currentOnChainRaceId = null;
+let selectedRaceId = null; // race picked from Today's Card (null = next off)
 
 window.openBetModal = openBetModal;
 
@@ -826,7 +837,8 @@ CALL_METHOD
       await loadMyBets();
       const msg = outcome === "won" ? `Claimed! +${payout.toFixed(2)} XRD`
         : (outcome === "lost" ? "Ticket burned." : "Done! Ticket settled.");
-      showStatusModal(msg, result.value?.transactionIntentHash);
+      showStatusModal(msg, result.value?.transactionIntentHash,
+        outcome === "won" ? `I just collected ${payout.toFixed(2)} XRD on Radix Arena 🏆 on-chain parimutuel racing on @radixdlt` : null);
     }
   } catch (err) {
     console.error("claimBet error:", err);
@@ -834,8 +846,42 @@ CALL_METHOD
   }
 };
 
+// Opens the race on-chain if nobody has bet on it yet (one-time, done
+// by the server). Returns the on-chain race id, or null on failure
+// (the user has already been told why).
+async function ensureRaceOpen() {
+  if (currentOnChainRaceId) return currentOnChainRaceId;
+  const raceId = window.__lastRaceId;
+  const overlay = document.createElement("div");
+  overlay.className = "modal-overlay";
+  overlay.innerHTML = `<div class="modal-card"><div class="modal-status">Opening this race for betting… (first bet only, ~10s)</div></div>`;
+  document.body.appendChild(overlay);
+  try {
+    const res = await fetch(`${API_BASE}/api/races/${encodeURIComponent(raceId)}/open`, { method: "POST" });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.onChainRaceId) throw new Error(data.error || `Could not open this race (HTTP ${res.status})`);
+    if (window.__lastRaceId === raceId) currentOnChainRaceId = data.onChainRaceId;
+    return data.onChainRaceId;
+  } catch (err) {
+    showStatusModal(err.message);
+    return null;
+  } finally {
+    overlay.remove();
+  }
+}
+
+function shareUrl(text) {
+  return `https://twitter.com/intent/tweet?text=${encodeURIComponent(text)}&url=${encodeURIComponent(location.origin + location.pathname)}`;
+}
+
+function raceLabel() {
+  const r = window.__heroRace;
+  return r ? `${r.course} ${r.time}` : "today's race";
+}
+
 async function placeBet(horseNumber, stake) {
-  if (!currentOnChainRaceId) { showStatusModal("Race not open on-chain yet, try again in a moment."); return; }
+  const onChainId = await ensureRaceOpen();
+  if (!onChainId) return;
   if (!(stake >= MIN_STAKE)) { showStatusModal(`Minimum stake is ${MIN_STAKE} XRD.`); return; }
   stake = toDecimalString(stake);
   const manifest = `
@@ -853,7 +899,7 @@ TAKE_FROM_WORKTOP
 CALL_METHOD
     Address("${RACE_MARKET_COMPONENT}")
     "place_bet"
-    ${currentOnChainRaceId}u64
+    ${onChainId}u64
     ${horseNumber}u8
     Bucket("bet_payment")
 ;
@@ -873,7 +919,8 @@ CALL_METHOD
       playBetSound();
       await loadPool(window.__lastRaceId);
       if (connectedAccount) await loadMyBets();
-      showStatusModal("Bet placed successfully!", result.value?.transactionIntentHash);
+      showStatusModal("Bet placed successfully!", result.value?.transactionIntentHash,
+        `I just backed №${horseNumber} in ${raceLabel()} on Radix Arena 🏇 on-chain parimutuel racing on @radixdlt`);
     }
   } catch (err) {
     console.error("placeBet error:", err);
@@ -898,8 +945,9 @@ function skeletonRows(n) {
     </div>`).join("");
 }
 
-function renderHero(meeting, race) {
+function renderHero(meeting, race, isPicked) {
   const slot = document.getElementById("hero-slot");
+  window.__heroRace = race ? { course: meeting.course, time: race.time, title: race.title } : null;
   if (!meeting || !race) {
     slot.innerHTML = `<div class="list-card" style="padding:24px; text-align:center; color:var(--dim); font-size:13px;">No races loaded yet — check back after 6am UK time.</div>`;
     return;
@@ -911,7 +959,7 @@ function renderHero(meeting, race) {
         ${photo ? `<img src="${escapeHtml(photo)}" alt="">` : ""}
         <div class="scrim"></div>
         <div class="card-inner">
-          <div class="card-eyebrow">Next Off</div>
+          <div class="card-eyebrow">${isPicked ? `Selected race · <a href="#" onclick="clearRaceSelection(); return false;" style="color:inherit; text-decoration:underline;">back to next off</a>` : "Next Off"}</div>
           <div class="card-title">${escapeHtml(meeting.course)}<br>${escapeHtml(race.time)} ${escapeHtml(race.title)}</div>
           <div class="card-sub">${race.raceClass ? `Class ${escapeHtml(race.raceClass)} · ` : ""}${escapeHtml(race.distance || "")} · ${escapeHtml(meeting.going || "")} · ${race.runners ?? "?"} runners</div>
           <div id="close-countdown" style="margin-top:8px; font-size:12px; font-weight:700; color:rgba(244,244,242,0.85); font-family:'JetBrains Mono', monospace;"></div>
@@ -1014,11 +1062,12 @@ function sumStakesSafely(stakes) {
 }
 
 async function placeMultiBet(stakes) {
-  if (!currentOnChainRaceId) { showStatusModal("Race not open on-chain yet, try again in a moment."); return; }
   stakes = stakes.map(s => ({ ...s, stake: Math.round(s.stake * 1e6) / 1e6 }));
   if (stakes.some(s => !(s.stake >= MIN_STAKE))) { showStatusModal(`Minimum stake is ${MIN_STAKE} XRD per horse.`); return; }
   const totalStake = toDecimalString(sumStakesSafely(stakes));
   stakes = stakes.map(s => ({ ...s, stake: toDecimalString(s.stake) }));
+  const onChainId = await ensureRaceOpen();
+  if (!onChainId) return;
 
   let manifest = `
 CALL_METHOD
@@ -1038,7 +1087,7 @@ TAKE_FROM_WORKTOP
 CALL_METHOD
     Address("${RACE_MARKET_COMPONENT}")
     "place_bet"
-    ${currentOnChainRaceId}u64
+    ${onChainId}u64
     ${s.number}u8
     Bucket("bet_${s.number}")
 ;`;
@@ -1062,7 +1111,8 @@ CALL_METHOD
       playBetSound();
       await loadPool(window.__lastRaceId);
       if (connectedAccount) await loadMyBets();
-      showStatusModal(`${stakes.length} bet(s) placed successfully!`, result.value?.transactionIntentHash);
+      showStatusModal(`${stakes.length} bet(s) placed successfully!`, result.value?.transactionIntentHash,
+        `I just backed №${stakes.map(s => s.number).join(", №")} in ${raceLabel()} on Radix Arena 🏇 on-chain parimutuel racing on @radixdlt`);
     }
   } catch (err) {
     console.error("placeMultiBet error:", err);
@@ -1084,7 +1134,7 @@ async function loadPool(raceId) {
     if (strip) {
       strip.innerHTML = `
         <div class="odds-pill a"><div class="k">Total Pool</div><div class="v">${parseFloat(pool.totalPool).toFixed(1)} XRD</div></div>
-        <div class="odds-pill b"><div class="k">Status</div><div class="v">${escapeHtml(pool.status)}</div></div>`;
+        <div class="odds-pill b"><div class="k">Status</div><div class="v">${pool.status === "NotTracked" ? "Open" : escapeHtml(pool.status)}</div></div>`;
     }
     startCloseCountdown(pool);
     // Re-render runners now that we have real stakes to compute yield from.
@@ -1104,7 +1154,7 @@ function startCloseCountdown(pool) {
   if (closeCountdownInterval) clearInterval(closeCountdownInterval);
   const el = document.getElementById("close-countdown");
   if (!el) return;
-  if (!pool.closeTime || !pool.serverTimeNow || pool.status !== "Open") {
+  if (!pool.closeTime || !pool.serverTimeNow || (pool.status !== "Open" && pool.status !== "NotTracked")) {
     el.textContent = "";
     return;
   }
@@ -1158,8 +1208,13 @@ window.setOddsFormat = function setOddsFormat(fmt) {
 function renderRunnerList(horses, pool) {
   const slot = document.getElementById("runners-slot");
   const hasRealPool = pool && parseFloat(pool.totalPool) > 0;
+  const notTracked = pool && pool.status === "NotTracked";
   const timeHasPassed = pool && pool.closeTime && pool.serverTimeNow && pool.serverTimeNow >= pool.closeTime;
-  const bettingOpen = pool && pool.status === "Open" && !timeHasPassed;
+  // A race nobody has bet on yet is opened on-chain by the first bet;
+  // the server needs ~5 minutes of margin before the off to do that.
+  const tooLateToOpen = notTracked && pool.closeTime && pool.serverTimeNow && pool.serverTimeNow >= pool.closeTime - 300;
+  const bettingOpen = pool && (pool.status === "Open" || notTracked) && !timeHasPassed && !tooLateToOpen;
+  const statusLabel = pool ? (notTracked ? "OPEN" : String(pool.status).toUpperCase()) : "";
   const oddsFormat = getOddsFormat();
   const fmtBtn = (fmt, label) => {
     const active = oddsFormat === fmt;
@@ -1176,7 +1231,7 @@ function renderRunnerList(horses, pool) {
             ${fmtBtn("fractional", "FRAC")}
           </div>
         </div>
-        <span>${horses.length} DECLARED${hasRealPool ? " · LIVE POOL" : ""}${pool ? ` · ${escapeHtml(pool.status).toUpperCase()}` : ""}</span>
+        <span>${horses.length} DECLARED${hasRealPool ? " · LIVE POOL" : ""}${statusLabel ? ` · ${escapeHtml(statusLabel)}` : ""}${notTracked && bettingOpen ? " · BE THE FIRST TO BET" : ""}</span>
       </div>
       ${horses.map(h => {
         const stake = currentHorseStakes[h.number] ? parseFloat(currentHorseStakes[h.number]) : 0;
@@ -1184,8 +1239,9 @@ function renderRunnerList(horses, pool) {
         if (hasRealPool) {
           if (stake > 0) {
             const multiplier = parseFloat(pool.totalPool) / stake;
+            const share = stake / parseFloat(pool.totalPool) * 100;
             const display = oddsFormat === "decimal" ? `${multiplier.toFixed(2)}×` : `${Math.max(multiplier - 1, 0).toFixed(1)}/1`;
-            yieldLabel = `<div class="yield-tag"><div class="y">${display}</div><div class="l">pool yield</div></div>`;
+            yieldLabel = `<div class="yield-tag"><div class="y">${display}</div><div class="l">${share.toFixed(0)}% of pool</div></div>`;
           } else {
             yieldLabel = `<div class="yield-tag"><div class="y">—</div><div class="l">pool yield</div></div>`;
           }
@@ -1198,7 +1254,7 @@ function renderRunnerList(horses, pool) {
         const isSelected = selectedHorses.some(s => s.number === h.number);
         const betButton = bettingOpen
           ? `<button onclick="toggleHorseSelection(${h.number}, '${escapeHtml(h.name).replace(/'/g, "\\'")}')" class="modal-btn ${isSelected ? "cancel" : "confirm"}" style="width:auto; padding:8px 14px; font-size:11px; margin-left:8px;">${isSelected ? "✓ PICKED" : "PICK"}</button>`
-          : `<button class="bet-disabled" disabled>${timeHasPassed ? "CLOSED" : (pool ? escapeHtml(pool.status).toUpperCase() : "N/A")}</button>`;
+          : `<button class="bet-disabled" disabled>${timeHasPassed || tooLateToOpen ? "CLOSED" : (statusLabel ? escapeHtml(statusLabel) : "…")}</button>`;
         return `
           <div class="runner ${isSelected ? "selected" : ""}">
             ${h.silkImageUrl ? `<img class="runner-photo" style="object-fit:contain; background:#fff;" src="${escapeHtml(h.silkImageUrl)}">` : `<div class="runner-photo" style="background:var(--card-hi); display:flex; align-items:center; justify-content:center; font-weight:800; font-size:13px;">${h.number ?? "?"}</div>`}
@@ -1233,11 +1289,6 @@ function openBetModal(horseNumber, horseName) {
     showStatusModal("Connect your wallet first (top right button).");
     return;
   }
-  if (!currentOnChainRaceId) {
-    showStatusModal("Race not ready yet, try again in a moment.");
-    return;
-  }
-
   const overlay = document.createElement("div");
   overlay.className = "modal-overlay";
   overlay.innerHTML = `
@@ -1262,7 +1313,7 @@ function openBetModal(horseNumber, horseName) {
   };
 }
 
-function showStatusModal(message, txHash) {
+function showStatusModal(message, txHash, shareText) {
   const overlay = document.createElement("div");
   overlay.className = "modal-overlay";
   const txLinkHtml = txHash
@@ -1272,6 +1323,7 @@ function showStatusModal(message, txHash) {
     <div class="modal-card">
       <div class="modal-status">${escapeHtml(message)}</div>
       ${txLinkHtml}
+      ${shareText ? `<div style="text-align:center;"><a class="share-btn" href="${shareUrl(shareText)}" target="_blank" rel="noopener">Share on 𝕏</a></div>` : ""}
       <div class="modal-actions"><button class="modal-btn confirm" id="status-ok-btn">OK</button></div>
     </div>`;
   document.body.appendChild(overlay);
@@ -1564,15 +1616,33 @@ function applyFilterAndRender() {
     renderResultsView();
     return;
   }
+  if (activeFilter === "leaders") {
+    renderLeaderboardView();
+    return;
+  }
   const eyebrow = document.getElementById("hero-eyebrow");
   if (eyebrow) eyebrow.style.display = "";
   document.getElementById("runners-slot").innerHTML = "";
+  document.getElementById("card-title").textContent = `Today's Card (${lastMeetingsData.length} meetings)`;
 
   const filtered = lastMeetingsData.filter(m => meetingMatchesFilter(m, activeFilter));
 
-  const upcoming = findNextUpcomingRace(filtered);
+  let chosen = null;
+  if (selectedRaceId) {
+    for (const m of lastMeetingsData) for (const r of m.races) {
+      if (String(r.raceId) === selectedRaceId && raceDateTime(r).getTime() > Date.now()) chosen = { meeting: m, race: r };
+    }
+    if (!chosen) selectedRaceId = null; // picked race has started — fall back to next off
+  }
+  const upcoming = chosen || findNextUpcomingRace(filtered);
   if (upcoming) {
-    renderHero(upcoming.meeting, upcoming.race);
+    if (window.__heroRaceId !== String(upcoming.race.raceId)) {
+      selectedHorses = [];
+      renderMultiBar();
+      currentOnChainRaceId = null;
+    }
+    window.__heroRaceId = String(upcoming.race.raceId);
+    renderHero(upcoming.meeting, upcoming.race, Boolean(chosen));
   } else {
     document.getElementById("hero-slot").innerHTML =
       `<div class="list-card" style="padding:24px; text-align:center; color:var(--dim); font-size:13px;">No races match this filter right now.</div>`;
@@ -1657,6 +1727,49 @@ async function renderResultsView() {
     `<div class="list-card"><div class="list-head"><h3>Recent Results</h3><span>${finished.length} FINALIZED</span></div>${rows}</div>`;
 }
 
+function shortAddr(a) {
+  return a.length > 24 ? `${a.slice(0, 14)}…${a.slice(-6)}` : a;
+}
+
+async function renderLeaderboardView() {
+  const eyebrow = document.getElementById("hero-eyebrow");
+  if (eyebrow) eyebrow.style.display = "none";
+  document.getElementById("card-title").textContent = "";
+  document.getElementById("today-card-list").innerHTML = "";
+  document.getElementById("runners-slot").innerHTML = "";
+  selectedHorses = [];
+  renderMultiBar();
+  const slot = document.getElementById("hero-slot");
+  slot.innerHTML = `<div class="list-card" style="padding:8px 18px;">${skeletonRows(4)}</div>`;
+
+  let data;
+  try {
+    const res = await fetch(`${API_BASE}/api/leaderboard`);
+    data = await res.json();
+  } catch {
+    slot.innerHTML = `<div class="list-card" style="padding:16px; text-align:center; color:var(--dim); font-size:12px;">Couldn't load the leaderboard — try again shortly.</div>`;
+    return;
+  }
+  if (activeFilter !== "leaders") return;
+
+  const me = connectedAccount;
+  const row = (r, i, value) => `
+    <div class="lb-row" style="${r.account === me ? "background:var(--ov-06);" : ""}">
+      <div class="lb-rank">${i + 1}</div>
+      <a class="lb-addr" href="${EXPLORER_BASE}/account/${encodeURIComponent(r.account)}" target="_blank" rel="noopener" style="color:inherit; text-decoration:none;">${escapeHtml(shortAddr(r.account))}${r.account === me ? " (you)" : ""}</a>
+      <div class="lb-val">${value}</div>
+    </div>`;
+  const winners = (data.topWinners || []).map((r, i) => row(r, i, `<span style="color:#4ecb71;">+${r.net.toFixed(2)} XRD</span>`)).join("")
+    || `<div class="lb-row" style="color:var(--dim);">No winners yet — be the first!</div>`;
+  const volume = (data.topVolume || []).map((r, i) => row(r, i, `${r.wagered.toFixed(2)} XRD · ${r.bets} bets`)).join("")
+    || `<div class="lb-row" style="color:var(--dim);">No bets yet.</div>`;
+
+  slot.innerHTML = `
+    <div class="list-card"><div class="list-head"><h3>🏆 Top Winners</h3><span>NET PROFIT</span></div>${winners}</div>
+    <div class="list-card" style="margin-top:14px;"><div class="list-head"><h3>🔥 Top Volume</h3><span>${data.players || 0} PLAYERS</span></div>${volume}</div>
+    <div style="text-align:center; font-size:10.5px; color:var(--dim2); margin-top:8px;">Built from on-chain data${data.updatedAt ? ` · updated ${new Date(data.updatedAt).toLocaleTimeString()}` : ""}</div>`;
+}
+
 function ukTodayDateString() {
   // Returns the UK calendar date (Europe/London) as YYYY-MM-DD,
   // used to tell apart "today's" races from the previous UK day's
@@ -1670,16 +1783,30 @@ function ukTodayDateString() {
 }
 
 function renderRaceRow(meeting, race) {
+  const upcoming = raceDateTime(race).getTime() > Date.now();
+  const id = String(race.raceId).replace(/[^0-9A-Za-z_-]/g, "");
+  const isCurrent = window.__heroRaceId === String(race.raceId);
   return `
-    <div class="up-row">
+    <div class="up-row ${upcoming ? "pickable" : ""} ${isCurrent ? "current" : ""}" ${upcoming ? `onclick="selectRace('${id}')"` : ""}>
       <div class="up-time">${escapeHtml(race.time)}</div>
       <div class="up-info">
         <div class="up-course">${escapeHtml(meeting.course)} — ${escapeHtml(race.title)}</div>
-        <div class="up-meta">${race.raceClass ? `Class ${escapeHtml(race.raceClass)} · ` : ""}${escapeHtml(meeting.going || "")}</div>
+        <div class="up-meta">${race.raceClass ? `Class ${escapeHtml(race.raceClass)} · ` : ""}${escapeHtml(meeting.going || "")} · ${race.runners ?? "?"} runners</div>
       </div>
-      <div class="up-n">${race.runners ?? "?"} runners</div>
+      ${upcoming ? `<div class="bet-chip">${isCurrent ? "VIEWING" : "BET ›"}</div>` : `<div class="up-n">OFF</div>`}
     </div>`;
 }
+
+window.selectRace = function selectRace(raceId) {
+  selectedRaceId = String(raceId);
+  applyFilterAndRender();
+  window.scrollTo({ top: 0, behavior: "smooth" });
+};
+
+window.clearRaceSelection = function clearRaceSelection() {
+  selectedRaceId = null;
+  applyFilterAndRender();
+};
 
 function renderTodaysCard(meetings) {
   const list = document.getElementById("today-card-list");
