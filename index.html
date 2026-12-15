@@ -103,10 +103,17 @@
   .wallet-dot{width:6px; height:6px; border-radius:50%; background:var(--teal); box-shadow:0 0 8px var(--teal);}
 
   .tabs{
-    display:flex; justify-content:space-between; padding:6px 16px 14px;
-    border-bottom:1px solid var(--line);
+    display:flex; justify-content:space-between; gap:4px; padding:6px 16px 14px;
+    border-bottom:1px solid var(--line); overflow-x:auto; scrollbar-width:none;
   }
-  .tab{font-size:13px; color:var(--dim); font-weight:600; padding-bottom:10px; position:relative; text-align:center; flex:1;}
+  .tabs::-webkit-scrollbar{display:none;}
+  .tab-menu{flex:0 0 auto; border:none; background:var(--ov-06); color:var(--txt); font-size:16px; font-weight:800; width:36px; height:30px; border-radius:10px; cursor:pointer; margin-left:4px; align-self:flex-start;}
+  .menu-item{display:flex; align-items:center; gap:12px; width:100%; padding:14px 16px; border:none; background:var(--ov-06); color:var(--txt); border-radius:14px; font:inherit; font-size:14px; font-weight:700; cursor:pointer; margin-bottom:8px; text-align:left;}
+  .menu-item .sub{display:block; font-size:11px; font-weight:500; color:var(--dim);}
+  .page-head{display:flex; align-items:center; justify-content:space-between; padding:14px 18px 4px;}
+  .page-head h2{font-size:20px; margin:0;}
+  .page-head a{font-size:12px; font-weight:700; color:var(--blue); text-decoration:none; cursor:pointer;}
+  .tab{font-size:13px; color:var(--dim); font-weight:600; padding:0 4px 10px; position:relative; text-align:center; flex:1 0 auto; white-space:nowrap; cursor:pointer;}
   .tab.active{color:var(--txt);}
   .tab.active::after{
     content:""; position:absolute; left:0; right:0; bottom:-1px; height:3px; border-radius:3px;
@@ -386,8 +393,7 @@
     <div class="tab" onclick="setFilter('flat', this)">Flat</div>
     <div class="tab" onclick="setFilter('jumps', this)">Jumps</div>
     <div class="tab" onclick="setFilter('ireland', this)">Ireland</div>
-    <div class="tab" onclick="setFilter('results', this)">Results</div>
-    <div class="tab" onclick="setFilter('leaders', this)">Leaders</div>
+    <button class="tab-menu" onclick="openMainMenu()" aria-label="Menu">☰</button>
   </div>
 
   <div id="winners-ticker" class="winners-ticker" style="display:none;"></div>
@@ -519,7 +525,7 @@ try {
   rdt.walletApi.walletData$.subscribe((data) => {
     connectedAccount = data.accounts?.[0]?.address || null;
     console.log("Connected account:", connectedAccount);
-    if (connectedAccount) { loadMyBets(); dismissOnboarding(); }
+    if (connectedAccount) { if (activeFilter === "account") applyFilterAndRender(); else loadMyBets(); dismissOnboarding(); }
   });
 } catch (err) {
   console.error("Wallet toolkit failed to init:", err.message);
@@ -697,10 +703,12 @@ CALL_METHOD
 async function loadMyBets() {
   const slot = document.getElementById("my-bets-slot");
   loadBetHistoryView();
-  if (!connectedAccount) { slot.innerHTML = ""; return; }
+  if (!connectedAccount || !(activeFilter === "account" || isHomePage())) { slot.innerHTML = ""; return; }
   await ensureHistoryMeetings();
 
-  slot.innerHTML = `<div class="list-card" style="padding:8px 16px;">${skeletonRows(2)}</div>`;
+  if (activeFilter === "account" && !slot.innerHTML.trim()) {
+    slot.innerHTML = `<div class="list-card" style="padding:8px 16px;">${skeletonRows(2)}</div>`;
+  }
 
   try {
     const details = await gatewayApi.state.getEntityDetailsVaultAggregated(connectedAccount);
@@ -709,7 +717,10 @@ async function loadMyBets() {
     );
 
     if (!receiptVault || receiptVault.vaults.items[0]?.total_count === "0") {
-      slot.innerHTML = `<div class="list-card" style="padding:16px; text-align:center; color:var(--dim); font-size:12px;">No bets placed yet.</div>`;
+      window.__lastBetsData = { bets: [], raceInfo: {} };
+      slot.innerHTML = activeFilter === "account"
+        ? `<div class="list-card" style="padding:16px; text-align:center; color:var(--dim); font-size:12px;">No open tickets.</div>`
+        : "";
       selectedBetIds = [];
       renderBetsBulkBar();
       return;
@@ -753,6 +764,22 @@ async function loadMyBets() {
     selectedBetIds = selectedBetIds.filter(id => currentIds.has(id));
 
     const anyFinalized = bets.some(b => isSettled(raceInfo[b.raceId]));
+
+    // Race pages: one compact banner instead of the full list.
+    if (activeFilter !== "account") {
+      const ready = bets.filter(b => isSettled(raceInfo[b.raceId]));
+      const claimable = ready.filter(b => (estimatePayout(b, raceInfo[b.raceId]) || 0) > 0.001).length;
+      slot.innerHTML = `
+        <div class="list-card" style="padding:14px 16px; display:flex; align-items:center; gap:12px; cursor:pointer;" onclick="openAccountTab()">
+          <div style="flex:1;">
+            <div style="font-weight:800; font-size:14px;">My Bets · ${bets.length} ticket${bets.length !== 1 ? "s" : ""}</div>
+            <div style="font-size:11.5px; color:${claimable ? "#4ecb71" : "var(--dim)"}; margin-top:2px;">${claimable ? `${claimable} ready to claim` : ready.length ? `${ready.length} settled — tap to settle` : "Waiting for results"}</div>
+          </div>
+          <button class="modal-btn confirm" style="width:auto; padding:9px 16px; font-size:11px;">OPEN</button>
+        </div>`;
+      renderBetsBulkBar();
+      return;
+    }
 
     slot.innerHTML = `
       <div class="list-card">
@@ -817,7 +844,7 @@ async function renderAlertsCta() {
     el.className = "section-pad";
     document.getElementById("bet-history-slot")?.after(el);
   }
-  if (!connectedAccount) { el.innerHTML = ""; return; }
+  if (!connectedAccount || activeFilter !== "account") { el.innerHTML = ""; return; }
   if (botUsername === undefined) {
     try { botUsername = (await (await fetch(`${API_BASE}/api/telegram/bot`)).json()).username || null; }
     catch { botUsername = null; }
@@ -961,7 +988,7 @@ async function loadBetHistoryView() {
   const slot = document.getElementById("bet-history-slot");
   if (!slot) return;
   // Shown on the Results and Leaders tabs only — the home page stays focused on betting.
-  if (!connectedAccount || !["results", "leaders"].includes(activeFilter)) { slot.innerHTML = ""; return; }
+  if (!connectedAccount || activeFilter !== "account") { slot.innerHTML = ""; return; }
   if (historyLoading) return;
   historyLoading = true;
   try {
@@ -2005,8 +2032,102 @@ window.setFilter = function setFilter(filter, tabEl) {
   applyFilterAndRender();
 };
 
+const HOME_FILTERS = ["all", "flat", "jumps", "ireland"];
+const isHomePage = () => HOME_FILTERS.includes(activeFilter);
+
+const PAGE_TITLES = { account: "My Account", results: "Race Results", leaders: "Leaderboard" };
+
+window.openMainMenu = function openMainMenu() {
+  const overlay = document.createElement("div");
+  overlay.className = "modal-overlay";
+  const item = (page, title, sub) => `<button class="menu-item" data-page="${page}"><span>${title}<span class="sub">${sub}</span></span></button>`;
+  overlay.innerHTML = `
+    <div class="modal-card" style="text-align:left;">
+      ${item("account", "My Account", "Your bets, claims, history and P&amp;L")}
+      ${item("results", "Race Results", "Finished races and placings")}
+      ${item("leaders", "Leaderboard", "Top winners and volume")}
+      <div class="modal-actions"><button class="modal-btn cancel" id="menu-close">Close</button></div>
+    </div>`;
+  document.body.appendChild(overlay);
+  overlay.querySelectorAll("[data-page]").forEach(b => b.onclick = () => { overlay.remove(); openPage(b.dataset.page); });
+  document.getElementById("menu-close").onclick = () => overlay.remove();
+  overlay.onclick = (e) => { if (e.target === overlay) overlay.remove(); };
+};
+
+// Pages opened from the menu (not tabs): account / results / leaders.
+window.openPage = function openPage(page) {
+  activeFilter = page;
+  document.querySelectorAll(".tab").forEach(t => t.classList.remove("active"));
+  applyFilterAndRender();
+  window.scrollTo({ top: 0, behavior: "smooth" });
+};
+
+window.backToRaces = function backToRaces() {
+  const first = document.querySelector(".tab");
+  setFilter("all", first);
+};
+
+window.openAccountTab = () => openPage("account");
+
+function renderPageHead() {
+  let head = document.getElementById("page-head");
+  const hero = document.getElementById("hero-slot");
+  if (!head && hero) {
+    head = document.createElement("div");
+    head.id = "page-head";
+    hero.parentNode.insertBefore(head, hero);
+  }
+  if (!head) return;
+  const title = PAGE_TITLES[activeFilter];
+  head.innerHTML = title
+    ? `<div class="page-head"><h2>${title}</h2><a onclick="backToRaces()">← Back to races</a></div>`
+    : "";
+}
+
+// Today's Card only belongs on the race pages.
+function setTodayCardVisible(visible) {
+  const el = document.querySelector(".grid-today");
+  if (el) el.style.display = visible ? "" : "none";
+}
+
+async function renderAccountView() {
+  const eyebrow = document.getElementById("hero-eyebrow");
+  if (eyebrow) eyebrow.style.display = "none";
+  document.getElementById("runners-slot").innerHTML = "";
+  selectedHorses = [];
+  renderMultiBar();
+  const slot = document.getElementById("hero-slot");
+  if (!connectedAccount) {
+    slot.innerHTML = `<div class="list-card" style="padding:22px; text-align:center; color:var(--dim); font-size:13px;">Connect your wallet (top right) to see your bets, history and P&amp;L.</div>`;
+    return;
+  }
+  let rank = null;
+  try {
+    const lb = await (await fetch(`${API_BASE}/api/leaderboard`)).json();
+    const i = (lb.topVolume || []).findIndex(r => r.account === connectedAccount);
+    if (i >= 0) rank = i + 1;
+  } catch {}
+  if (activeFilter !== "account") return;
+  slot.innerHTML = `
+    <div class="list-card" style="padding:16px 18px;">
+      <div class="lb-head">Your account</div>
+      <a href="${EXPLORER_BASE}/account/${encodeURIComponent(connectedAccount)}" target="_blank" rel="noopener" style="display:block; font-family:'JetBrains Mono', monospace; font-size:12px; color:var(--txt); text-decoration:none; margin-top:4px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(connectedAccount)} ↗</a>
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:12px;">
+        <div><div class="lb-head">Volume rank</div><div style="font-weight:800;">${rank ? `#${rank}` : "—"}</div></div>
+        <div style="text-align:right;"><div class="lb-head">Open tickets</div><div style="font-weight:800;">${window.__lastBetsData?.bets?.length ?? "…"}</div></div>
+      </div>
+    </div>`;
+}
+
 function applyFilterAndRender() {
+  setTodayCardVisible(isHomePage());
+  renderPageHead();
   loadBetHistoryView();
+  loadMyBets();
+  if (activeFilter === "account") {
+    renderAccountView();
+    return;
+  }
   if (activeFilter === "results") {
     renderResultsView();
     return;
@@ -2047,6 +2168,7 @@ function applyFilterAndRender() {
 }
 
 async function renderResultsView() {
+  document.getElementById("runners-slot").innerHTML = "";
   const eyebrow = document.getElementById("hero-eyebrow");
   if (eyebrow) eyebrow.style.display = "none";
   document.getElementById("hero-slot").innerHTML = "";
@@ -2316,9 +2438,9 @@ function handleDeepLink() {
   const params = new URLSearchParams(location.search);
   const race = params.get("race");
   if (race) selectedRaceId = String(race);
-  if (location.hash === "#leaders") {
-    const tab = [...document.querySelectorAll(".tab")].find(t => t.textContent.trim() === "Leaders");
-    if (tab) { activeFilter = "leaders"; document.querySelectorAll(".tab").forEach(t => t.classList.remove("active")); tab.classList.add("active"); }
+  if (location.hash === "#leaders" || location.hash === "#account" || location.hash === "#results") {
+    activeFilter = location.hash.slice(1);
+    document.querySelectorAll(".tab").forEach(t => t.classList.remove("active"));
   }
 }
 
