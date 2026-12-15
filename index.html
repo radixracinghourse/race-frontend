@@ -437,7 +437,7 @@
     &nbsp;·&nbsp;
     <a href="javascript:void(0)" onclick="showPnlModal()" style="color:var(--blue); text-decoration:none;">Your P&amp;L</a>
     &nbsp;·&nbsp;
-    <a href="javascript:void(0)" onclick="showContractLinkModal()" style="color:var(--blue); text-decoration:none;">View contract on Stokenet ↗</a>
+    <a href="javascript:void(0)" onclick="showContractLinkModal()" style="color:var(--blue); text-decoration:none;">View contract on-chain ↗</a>
     &nbsp;·&nbsp;
     <a href="https://t.me/radixarena" target="_blank" rel="noopener" style="color:var(--blue); text-decoration:none;">Join Telegram ↗</a>
     &nbsp;·&nbsp;
@@ -450,23 +450,49 @@
 import { RadixDappToolkit, RadixNetwork, DataRequestBuilder } from "https://esm.sh/@radixdlt/radix-dapp-toolkit@2.3.0";
 import { GatewayApiClient } from "https://esm.sh/@radixdlt/babylon-gateway-api-sdk@1.10.1";
 
-const RECEIPT_RESOURCE = "resource_tdx_2_1ngg5awyhh7fp2yk6z97nlgglchjfcraue2wgqkj5f6yklk83qm6jkf";
-const gatewayApi = GatewayApiClient.initialize({
-  networkId: RadixNetwork.Stokenet,
-  applicationName: "Radix Arena"
-});
+// ===== DEPLOYMENT CONFIG — filled in by `bash arena.sh frontend` =====
+const NETWORK = "stokenet";
+const API_BASE = "https://race-scrapper-production-4d439110.up.railway.app";
+const RACE_MARKET_COMPONENT = "component_tdx_2_1cr4t8fae93hf478yy5kar7ngpu594j9052qts7md0wxp7mnsmggk9f";
+const RECEIPT_RESOURCE = "resource_tdx_2_1ngry3nkpjtryztllp84mq0ujg3dhlyngsdg2amafug6t4jqhl3ul38";
+const DAPP_DEFINITION = "account_tdx_2_12x2x0ckqftsur5tlryrlhsqxywt9usryhp6njstx7vvl9fnx7tex77";
+// =====================================================================
 
-const API_BASE = "https://race-scrapper-production-4680.up.railway.app";
-const RACE_MARKET_COMPONENT = "component_tdx_2_1crfh0cysurtdysdwnzeg2xl75ehr3536wx6t4kltfmnz72xp4xrgxp";
-const EXPLORER_BASE = "https://dashboard.radixscan.io";
-const TOTE_RESOURCE = "resource_tdx_2_1tknxxxxxxxxxradxrdxxxxxxxxx009923554798xxxxxxxxxtfd2jc";
+const NETWORKS = {
+  mainnet: {
+    id: RadixNetwork.Mainnet,
+    label: "Radix Mainnet",
+    explorer: "https://dashboard.radixdlt.com",
+    xrd: "resource_rdx1tknxxxxxxxxxradxrdxxxxxxxxx009923554798xxxxxxxxxradxrd",
+    minStake: 1
+  },
+  stokenet: {
+    id: RadixNetwork.Stokenet,
+    label: "Radix Stokenet (testnet)",
+    explorer: "https://stokenet-dashboard.radixdlt.com",
+    xrd: "resource_tdx_2_1tknxxxxxxxxxradxrdxxxxxxxxx009923554798xxxxxxxxxtfd2jc",
+    minStake: 0.01
+  }
+};
+const NET = NETWORKS[NETWORK];
+const EXPLORER_BASE = NET.explorer;
+const TOTE_RESOURCE = NET.xrd;
+const MIN_STAKE = NET.minStake;
+const CONFIG_OK = !/__/.test(API_BASE + RACE_MARKET_COMPONENT + RECEIPT_RESOURCE + DAPP_DEFINITION);
+if (!CONFIG_OK) console.error("Radix Arena: deployment config placeholders are not filled in!");
+
+const gatewayApi = GatewayApiClient.initialize({
+  networkId: NET.id,
+  applicationName: "Radix Arena",
+  dAppDefinitionAddress: DAPP_DEFINITION
+});
 
 let rdt = null;
 let connectedAccount = null;
 try {
   rdt = RadixDappToolkit({
-    dAppDefinitionAddress: "account_tdx_2_129hrah88xya5vfgeefmvarux8l8lu65clv9q92cwcfz92j87agasnv",
-    networkId: RadixNetwork.Stokenet,
+    dAppDefinitionAddress: DAPP_DEFINITION,
+    networkId: NET.id,
     applicationName: "Radix Arena"
   });
   rdt.walletApi.setRequestData(
@@ -479,7 +505,6 @@ try {
   });
 } catch (err) {
   console.error("Wallet toolkit failed to init:", err.message);
-  alert("Wallet init error (temporary debug): " + err.message);
 }
 
 let currentOnChainRaceId = null;
@@ -492,7 +517,27 @@ window.__lastBetsData = null;
 // Parimutuel payout for one ticket: its weighted share (3/2/1 for
 // 1st/2nd/3rd) of the finalized pool, based on the AGGREGATE stake
 // on its horse (not just this ticket) vs the other placing horses.
+// Formats a JS number as a manifest Decimal string (max 6 dp, never
+// exponent notation like "1e-7", which the wallet would reject).
+function toDecimalString(n) {
+  return Number(n).toFixed(6).replace(/\.?0+$/, "");
+}
+
+// A ticket is refunded 1:1 when the race was cancelled, the horse was
+// a non-runner, or nobody backed any placed horse (refundAll).
+function isRefund(bet, info) {
+  if (!info) return false;
+  if (info.status === "Cancelled") return true;
+  if (info.status !== "Finalized") return false;
+  return info.refundAll === true || (info.nonRunners || []).map(String).includes(String(bet.horseId));
+}
+
+function isSettled(info) {
+  return info && (info.status === "Finalized" || info.status === "Cancelled");
+}
+
 function estimatePayout(bet, info) {
+  if (isRefund(bet, info)) return parseFloat(bet.stake);
   if (!info || info.status !== "Finalized" || !info.result) return null;
   const { first, second, third } = info.result;
   const stakeOf = (h) => parseFloat(info.horseStakes?.[h] || 0);
@@ -518,8 +563,7 @@ window.selectAllWinners = function selectAllWinners() {
   const { bets, raceInfo } = window.__lastBetsData;
   selectedBetIds = bets.filter(b => {
     const info = raceInfo[b.raceId];
-    return info && info.status === "Finalized" && info.result &&
-      [info.result.first, info.result.second, info.result.third].includes(b.horseId);
+    return isSettled(info) && (estimatePayout(b, info) || 0) > 0;
   }).map(b => b.localId);
   loadMyBets();
 };
@@ -529,8 +573,7 @@ window.selectAllLosers = function selectAllLosers() {
   const { bets, raceInfo } = window.__lastBetsData;
   selectedBetIds = bets.filter(b => {
     const info = raceInfo[b.raceId];
-    return info && info.status === "Finalized" && info.result &&
-      ![info.result.first, info.result.second, info.result.third].includes(b.horseId);
+    return isSettled(info) && (estimatePayout(b, info) || 0) === 0;
   }).map(b => b.localId);
   loadMyBets();
 };
@@ -657,21 +700,25 @@ async function loadMyBets() {
 
     // Look up each unique race's on-chain status/result so we know
     // whether Claim should be enabled, and whether it's a win or loss.
-    const uniqueRaceIds = [...new Set(bets.map(b => b.raceId))];
-    const raceInfo = {};
-    await Promise.all(uniqueRaceIds.map(async (rid) => {
-      try {
-        const res = await fetch(`${API_BASE}/api/onchain/race/${rid}/pool`);
-        raceInfo[rid] = await res.json();
-      } catch { raceInfo[rid] = null; }
-    }));
+    const uniqueRaceIds = [...new Set(bets.map(b => String(b.raceId)))];
+    let raceInfo = {};
+    try {
+      const res = await fetch(`${API_BASE}/api/onchain/races`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ids: uniqueRaceIds })
+      });
+      if (res.ok) raceInfo = await res.json();
+    } catch (err) {
+      console.error("Failed to load race states:", err);
+    }
 
     window.__lastBetsData = { bets, raceInfo };
     // Drop selections for tickets that no longer exist (already settled elsewhere).
     const currentIds = new Set(bets.map(b => b.localId));
     selectedBetIds = selectedBetIds.filter(id => currentIds.has(id));
 
-    const anyFinalized = bets.some(b => raceInfo[b.raceId]?.status === "Finalized");
+    const anyFinalized = bets.some(b => isSettled(raceInfo[b.raceId]));
 
     slot.innerHTML = `
       <div class="list-card">
@@ -684,19 +731,23 @@ async function loadMyBets() {
         </div>` : ""}
         ${bets.map(b => {
           const info = raceInfo[b.raceId];
-          const finalized = info && info.status === "Finalized";
+          const finalized = isSettled(info);
           const isSelected = selectedBetIds.includes(b.localId);
           let buttonHtml, payoutHtml = "";
           if (!finalized) {
-            buttonHtml = `<button class="bet-disabled" disabled>${info ? escapeHtml(info.status).toUpperCase() : "..."}</button>`;
+            const label = info ? (info.status === "ResultSubmitted" ? "SETTLING" : info.status) : "...";
+            buttonHtml = `<button class="bet-disabled" disabled>${escapeHtml(label).toUpperCase()}</button>`;
           } else {
             const est = estimatePayout(b, info) || 0;
+            const refund = isRefund(b, info);
             const won = est > 0.001;
-            payoutHtml = won
-              ? `<div style="font-size:10.5px; color:#4ecb71; font-weight:700; margin-top:2px;">est. +${est.toFixed(2)} XRD</div>`
-              : `<div style="font-size:10.5px; color:#ff6b6b; font-weight:700; margin-top:2px;">-${parseFloat(b.stake).toFixed(2)} XRD</div>`;
+            payoutHtml = refund
+              ? `<div style="font-size:10.5px; color:var(--blue); font-weight:700; margin-top:2px;">refund ${est.toFixed(2)} XRD${info.status === "Cancelled" ? " (race cancelled)" : ""}</div>`
+              : won
+                ? `<div style="font-size:10.5px; color:#4ecb71; font-weight:700; margin-top:2px;">est. +${est.toFixed(2)} XRD</div>`
+                : `<div style="font-size:10.5px; color:#ff6b6b; font-weight:700; margin-top:2px;">-${parseFloat(b.stake).toFixed(2)} XRD</div>`;
             buttonHtml = won
-              ? `<button onclick="claimBet('${b.localId}')" class="modal-btn confirm" style="width:auto; padding:8px 14px; font-size:11px;">CLAIM</button>`
+              ? `<button onclick="claimBet('${b.localId}')" class="modal-btn confirm" style="width:auto; padding:8px 14px; font-size:11px;">${refund ? "REFUND" : "CLAIM"}</button>`
               : `<button onclick="claimBet('${b.localId}')" class="burn-btn">BURN</button>`;
           }
           return `
@@ -784,6 +835,9 @@ CALL_METHOD
 };
 
 async function placeBet(horseNumber, stake) {
+  if (!currentOnChainRaceId) { showStatusModal("Race not open on-chain yet, try again in a moment."); return; }
+  if (!(stake >= MIN_STAKE)) { showStatusModal(`Minimum stake is ${MIN_STAKE} XRD.`); return; }
+  stake = toDecimalString(stake);
   const manifest = `
 CALL_METHOD
     Address("${connectedAccount}")
@@ -960,8 +1014,11 @@ function sumStakesSafely(stakes) {
 }
 
 async function placeMultiBet(stakes) {
+  if (!currentOnChainRaceId) { showStatusModal("Race not open on-chain yet, try again in a moment."); return; }
   stakes = stakes.map(s => ({ ...s, stake: Math.round(s.stake * 1e6) / 1e6 }));
-  const totalStake = sumStakesSafely(stakes);
+  if (stakes.some(s => !(s.stake >= MIN_STAKE))) { showStatusModal(`Minimum stake is ${MIN_STAKE} XRD per horse.`); return; }
+  const totalStake = toDecimalString(sumStakesSafely(stakes));
+  stakes = stakes.map(s => ({ ...s, stake: toDecimalString(s.stake) }));
 
   let manifest = `
 CALL_METHOD
@@ -1186,7 +1243,7 @@ function openBetModal(horseNumber, horseName) {
   overlay.innerHTML = `
     <div class="modal-card">
       <div class="modal-title">Bet on №${horseNumber} ${escapeHtml(horseName)}</div>
-      <div class="modal-sub">Stake in XRD (testnet) — payout depends on final pool share.</div>
+      <div class="modal-sub">Stake in XRD (min ${MIN_STAKE}) — payout depends on final pool share.</div>
       <input type="number" inputmode="decimal" class="modal-input" id="bet-stake-input" value="${getLastStake()}" min="0.01" step="0.01">
       <div class="modal-actions">
         <button class="modal-btn cancel" id="bet-cancel-btn">Cancel</button>
@@ -1209,7 +1266,7 @@ function showStatusModal(message, txHash) {
   const overlay = document.createElement("div");
   overlay.className = "modal-overlay";
   const txLinkHtml = txHash
-    ? `<div style="text-align:center; margin-top:10px;"><a href="${EXPLORER_BASE}/transaction/${txHash}" target="_blank" rel="noopener" style="color:var(--blue); font-size:11.5px; text-decoration:none;">View transaction on Stokenet ↗</a></div>`
+    ? `<div style="text-align:center; margin-top:10px;"><a href="${EXPLORER_BASE}/transaction/${txHash}" target="_blank" rel="noopener" style="color:var(--blue); font-size:11.5px; text-decoration:none;">View transaction ↗</a></div>`
     : "";
   overlay.innerHTML = `
     <div class="modal-card">
@@ -1246,7 +1303,8 @@ window.showHowItWorksModal = function showHowItWorksModal() {
     <p><strong>Platform fee.</strong> A 5% fee is taken from the pool before payout, used to keep Radix Arena running.</p>
     <p><strong>Results.</strong> Results are sourced from Racing Post and cross-checked against a second source before being submitted on-chain.</p>
     <p><strong>Dispute window.</strong> After a result is submitted, there\'s a 10-minute window before the race finalizes, in case of a correction.</p>
-    <p><strong>Everything is on-chain.</strong> Every race, bet, and payout happens through a public smart contract on Radix Stokenet (testnet) — verifiable by anyone.</p>
+    <p><strong>Refunds.</strong> If a race is cancelled or abandoned, if your horse is a non-runner, or if nobody backed any of the top 3, your stake is refunded in full (no fee). Use the REFUND button in My Bets.</p>
+    <p><strong>Everything is on-chain.</strong> Every race, bet, and payout happens through a public smart contract on ${NET.label} — verifiable by anyone.</p>
   `);
 };
 
@@ -1331,10 +1389,10 @@ window.showPnlModal = function showPnlModal() {
 };
 
 window.showContractLinkModal = function showContractLinkModal() {
-  showInfoModal("View on Stokenet", `
-    <p>Radix Arena runs entirely on a public smart contract on Radix\'s Stokenet test network. You can inspect every race, bet, and result directly on the ledger — nothing is hidden.</p>
+  showInfoModal("View the contract", `
+    <p>Radix Arena runs entirely on a public smart contract on ${NET.label}. You can inspect every race, bet, and result directly on the ledger — nothing is hidden.</p>
     <p style="word-break:break-all; font-family:\'JetBrains Mono\', monospace; font-size:11px; background:var(--ov-05); padding:8px; border-radius:8px;">${RACE_MARKET_COMPONENT}</p>
-    <p style="text-align:center; margin-top:14px;"><a href="${EXPLORER_BASE}/component/${RACE_MARKET_COMPONENT}" target="_blank" rel="noopener" style="color:var(--blue); text-decoration:none; font-weight:700;">Open contract on Stokenet Explorer ↗</a></p>
+    <p style="text-align:center; margin-top:14px;"><a href="${EXPLORER_BASE}/component/${RACE_MARKET_COMPONENT}" target="_blank" rel="noopener" style="color:var(--blue); text-decoration:none; font-weight:700;">Open contract in Radix Dashboard ↗</a></p>
   `);
 };
 
@@ -1348,9 +1406,10 @@ window.showTermsModal = function showTermsModal() {
     <div class="modal-card" style="text-align:left; max-height:80vh; overflow-y:auto;">
       <div style="font-weight:800; font-size:16px; margin-bottom:10px;">Risk Disclosure &amp; Terms</div>
       <div style="font-size:12.5px; color:var(--dim); line-height:1.6;">
-        <p><strong>Testnet only.</strong> Radix Arena runs on Radix\'s Stokenet test network. All XRD used here is test-network XRD with no real-world monetary value.</p>
-        <p><strong>Betting risk.</strong> This is a pool-based (parimutuel) betting platform. Outcomes are uncertain and stakes can be lost entirely. Only interact with amounts you\'re comfortable losing, even in test form.</p>
-        <p><strong>Smart contract risk.</strong> This runs on experimental, unaudited smart contract code on a public test network. Bugs, downtime, or errors may occur, and funds may be lost, delayed, or become unclaimable.</p>
+        <p><strong>Real funds.</strong> Radix Arena runs on ${NET.label}. ${NETWORK === "mainnet" ? "Bets use real XRD with real monetary value." : "XRD here is test-network XRD with no real-world value."}</p>
+        <p><strong>Betting risk.</strong> This is a pool-based (parimutuel) betting platform. Outcomes are uncertain and stakes can be lost entirely. Only bet amounts you can afford to lose.</p>
+        <p><strong>Smart contract risk.</strong> The smart contract has not been independently audited. Bugs, downtime, or errors may occur, and funds may be lost or delayed.</p>
+        <p><strong>Results.</strong> Results are scraped from public racing websites and submitted by an operator-run oracle. A wrong result can be cancelled during the 10-minute dispute window, which refunds all bets.</p>
         <p><strong>Not licensed, not advice.</strong> Radix Arena is not a licensed gambling operator, bookmaker, or financial advisor. Nothing here is financial or betting advice.</p>
         <p><strong>Your responsibility.</strong> You must be of legal age, and it\'s your responsibility to check that using a platform like this is legal where you live.</p>
         <p>By continuing to use Radix Arena, you confirm you understand and accept these risks.</p>
