@@ -2069,11 +2069,16 @@ async function initMusic() {
   const btn = document.getElementById("music-btn");
   if (btn) btn.style.display = "flex";
   updateMusicBtn();
+  // On phones a touch only "unlocks" sound on touchend / click (not on
+  // pointerdown), so listen to all of them and stop once it really plays.
+  const UNLOCK_EVENTS = ["touchend", "pointerup", "click", "keydown"];
   const startOnFirstTap = () => {
-    if (musicOn) music.play().catch(() => {});
-    document.removeEventListener("pointerdown", startOnFirstTap, true);
+    if (!musicOn) return;
+    if (!music.paused) return removeUnlock();
+    music.play().then(removeUnlock).catch(() => {});
   };
-  document.addEventListener("pointerdown", startOnFirstTap, true);
+  const removeUnlock = () => UNLOCK_EVENTS.forEach(ev => document.removeEventListener(ev, startOnFirstTap, true));
+  UNLOCK_EVENTS.forEach(ev => document.addEventListener(ev, startOnFirstTap, true));
   if (musicOn) music.play().catch(() => {});
   document.addEventListener("visibilitychange", () => {
     if (!music) return;
