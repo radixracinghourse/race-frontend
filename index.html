@@ -280,10 +280,12 @@
   .up-row.current{background:var(--ov-06); box-shadow:inset 3px 0 0 var(--blue);}
   .bet-chip{font-size:10px; font-weight:800; letter-spacing:.05em; padding:5px 10px; border-radius:100px; background:var(--blue); color:#fff; white-space:nowrap;}
   .share-btn{display:inline-block; margin-top:10px; padding:8px 14px; border-radius:100px; background:#000; color:#fff; font-size:11.5px; font-weight:700; text-decoration:none; border:1px solid var(--line);}
-  .lb-row{display:flex; align-items:center; gap:10px; padding:10px 18px; border-top:1px solid var(--line); font-size:12px;}
-  .lb-rank{width:22px; font-weight:800; color:var(--dim2);}
-  .lb-addr{flex:1; font-family:'JetBrains Mono', monospace; font-size:11px; overflow:hidden; text-overflow:ellipsis;}
-  .lb-val{font-weight:800; white-space:nowrap;}
+  .lb-row{display:grid; grid-template-columns:28px 1fr auto; align-items:center; column-gap:10px; padding:11px 18px; border-top:1px solid var(--line); font-size:12px;}
+  .lb-head{color:var(--dim2); font-size:10px; font-weight:700; letter-spacing:.06em; text-transform:uppercase;}
+  .lb-rank{font-weight:800; color:var(--dim2); font-variant-numeric:tabular-nums;}
+  .lb-addr{font-family:'JetBrains Mono', monospace; font-size:11px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:inherit; text-decoration:none;}
+  .lb-val{font-weight:800; white-space:nowrap; text-align:right; font-variant-numeric:tabular-nums; font-family:'JetBrains Mono', monospace; font-size:11.5px;}
+  .lb-sub{display:block; font-weight:500; color:var(--dim2); font-size:10px;}
   .up-time{font-family:'JetBrains Mono', monospace; font-size:12.5px; color:var(--gold); width:42px;}
   .up-info{flex:1;}
   .up-course{font-size:13.5px; font-weight:600;}
@@ -356,7 +358,7 @@
 
   <header>
     <div class="brand">
-      <img src="/file_00000000f8cc8208b4cf342c8b3b67c3.png" alt="Radix Arena" style="width:32px; height:32px; border-radius:10px; object-fit:cover;">
+      <img src="file_00000000f8cc8208b4cf342c8b3b67c3.png" alt="Radix Arena" style="width:32px; height:32px; border-radius:10px; object-fit:cover;">
       <div class="brand-name">Radix Arena</div>
     </div>
     <div id="wallet-btn-wrap"><radix-connect-button></radix-connect-button></div>
@@ -380,7 +382,7 @@
     <div class="tab" onclick="setFilter('jumps', this)">Jumps</div>
     <div class="tab" onclick="setFilter('ireland', this)">Ireland</div>
     <div class="tab" onclick="setFilter('results', this)">Results</div>
-    <div class="tab" onclick="setFilter('leaders', this)">🏆 Leaders</div>
+    <div class="tab" onclick="setFilter('leaders', this)">Leaders</div>
   </div>
 
   <div id="winners-ticker" class="winners-ticker" style="display:none;"></div>
@@ -651,11 +653,13 @@ CALL_METHOD
   }
 
   try {
-    const result = await rdt.walletApi.sendTransaction({ transactionManifest: manifest.trim() });
-    if (result.isErr()) {
-      showStatusModal("Transaction failed or was cancelled.");
-      return;
-    }
+    const outcome = await sendWithFallback(manifest.trim(), async () => {
+      const owned = await ownedReceiptIds();
+      return ids.every(id => !owned.has(id));
+    });
+    if (walletFailed(outcome)) return;
+    if (outcome.source === "timeout") { await loadMyBets(); return; }
+    const result = outcome.result;
     let anyWon = false;
     for (const id of ids) {
       const est = estimates[id] ?? 0;
@@ -667,7 +671,7 @@ CALL_METHOD
     selectedBetIds = [];
     await loadMyBets();
     const totalEst = ids.reduce((sum, id) => sum + (estimates[id] || 0), 0);
-    showStatusModal(`Settled ${ids.length} ticket(s)${totalEst > 0.001 ? ` — est. +${totalEst.toFixed(2)} XRD` : ""}`, result.value?.transactionIntentHash);
+    showStatusModal(`Settled ${ids.length} ticket(s)${totalEst > 0.001 ? ` — est. +${totalEst.toFixed(2)} XRD` : ""}`, result?.value?.transactionIntentHash);
   } catch (err) {
     console.error("settleSelectedBets error:", err);
     showStatusModal("Something went wrong: " + err.message);
@@ -746,7 +750,9 @@ async function loadMyBets() {
           const isSelected = selectedBetIds.includes(b.localId);
           let buttonHtml, payoutHtml = "";
           if (!finalized) {
-            const label = info ? (info.status === "ResultSubmitted" ? "SETTLING" : info.status) : "...";
+            const isOff = info && info.status === "Open" && info.closeTime && info.serverTimeNow >= info.closeTime;
+            const label = !info ? "..." : info.status === "ResultSubmitted" ? "SETTLING"
+              : isOff ? "AWAITING RESULT" : info.status;
             buttonHtml = `<button class="bet-disabled" disabled>${escapeHtml(label).toUpperCase()}</button>`;
           } else {
             const est = estimatePayout(b, info) || 0;
@@ -820,10 +826,11 @@ CALL_METHOD
   const balanceBefore = await readXrdBalance();
 
   try {
-    const result = await rdt.walletApi.sendTransaction({ transactionManifest: manifest });
-    if (result.isErr()) {
-      showStatusModal("Transaction failed or was cancelled.");
-    } else {
+    const outcome = await sendWithFallback(manifest, async () => !(await ownedReceiptIds()).has(localId));
+    if (walletFailed(outcome)) return;
+    if (outcome.source === "timeout") { await loadMyBets(); return; }
+    const result = outcome.result;
+    {
       let payout = null;
       if (balanceBefore !== null) {
         const balanceAfter = await readXrdBalance();
@@ -837,7 +844,7 @@ CALL_METHOD
       await loadMyBets();
       const msg = outcome === "won" ? `Claimed! +${payout.toFixed(2)} XRD`
         : (outcome === "lost" ? "Ticket burned." : "Done! Ticket settled.");
-      showStatusModal(msg, result.value?.transactionIntentHash,
+      showStatusModal(msg, result?.value?.transactionIntentHash,
         outcome === "won" ? `I just collected ${payout.toFixed(2)} XRD on Radix Arena 🏆 on-chain parimutuel racing on @radixdlt` : null);
     }
   } catch (err) {
@@ -845,6 +852,59 @@ CALL_METHOD
     showStatusModal("Something went wrong: " + err.message);
   }
 };
+
+// On phones the wallet app sometimes cannot hand the result back to the
+// browser, leaving the wallet button spinning even though the
+// transaction went through. So besides waiting for the wallet we also
+// watch the ledger (every 4s and whenever the user returns to this
+// tab) and treat the transaction as confirmed as soon as its effect is
+// visible. Resolves with { source: "wallet" | "chain" | "timeout", ... }.
+function sendWithFallback(manifest, confirmedOnChain) {
+  return new Promise((resolve) => {
+    let done = false, timer = null, stop = null;
+    const finish = (r) => {
+      if (done) return;
+      done = true;
+      clearInterval(timer);
+      clearTimeout(stop);
+      document.removeEventListener("visibilitychange", onVisible);
+      resolve(r);
+    };
+    const check = async () => { try { if (await confirmedOnChain()) finish({ source: "chain" }); } catch {} };
+    const onVisible = () => { if (document.visibilityState === "visible") check(); };
+    rdt.walletApi.sendTransaction({ transactionManifest: manifest })
+      .then(result => finish({ source: "wallet", result }))
+      .catch(error => finish({ source: "wallet", error }));
+    timer = setInterval(check, 4000);
+    stop = setTimeout(() => finish({ source: "timeout" }), 180000);
+    document.addEventListener("visibilitychange", onVisible);
+  });
+}
+
+async function fetchOnchainTotal(onChainId) {
+  const res = await fetch(`${API_BASE}/api/onchain/race/${encodeURIComponent(onChainId)}/pool`);
+  if (!res.ok) return 0;
+  return parseFloat((await res.json()).totalPool) || 0;
+}
+
+async function ownedReceiptIds() {
+  const details = await gatewayApi.state.getEntityDetailsVaultAggregated(connectedAccount);
+  const v = details.non_fungible_resources?.items?.find(r => r.resource_address === RECEIPT_RESOURCE);
+  return new Set((v?.vaults?.items || []).flatMap(x => x.items || []));
+}
+
+// Returns true when the wallet reported an error/cancel (and tells the user).
+function walletFailed(outcome) {
+  if (outcome.source !== "wallet") return false;
+  if (outcome.error) { showStatusModal("Something went wrong: " + (outcome.error.message || outcome.error)); return true; }
+  if (outcome.result.isErr()) {
+    const e = outcome.result.error;
+    console.error("Transaction error detail:", JSON.stringify(e));
+    showStatusModal(e?.error === "rejectedByUser" ? "Transaction cancelled." : "Failed: " + (e?.message || e?.error || JSON.stringify(e)));
+    return true;
+  }
+  return false;
+}
 
 // Opens the race on-chain if nobody has bet on it yet (one-time, done
 // by the server). Returns the on-chain race id, or null on failure
@@ -910,16 +970,18 @@ CALL_METHOD
 ;`.trim();
 
   try {
-    const result = await rdt.walletApi.sendTransaction({ transactionManifest: manifest });
-    if (result.isErr()) {
-      console.error("Transaction error detail:", JSON.stringify(result.error));
-      showStatusModal("Failed: " + (result.error?.message || result.error?.error || JSON.stringify(result.error)));
-    } else {
+    const before = await fetchOnchainTotal(onChainId).catch(() => 0);
+    const outcome = await sendWithFallback(manifest,
+      async () => (await fetchOnchainTotal(onChainId)) >= before + Number(stake) - 1e-9);
+    if (walletFailed(outcome)) return;
+    await loadPool(window.__lastRaceId);
+    if (connectedAccount) await loadMyBets();
+    if (outcome.source === "timeout") return;
+    {
+      const result = outcome.result;
       saveLastStake(stake);
       playBetSound();
-      await loadPool(window.__lastRaceId);
-      if (connectedAccount) await loadMyBets();
-      showStatusModal("Bet placed successfully!", result.value?.transactionIntentHash,
+      showStatusModal("Bet placed successfully!", result?.value?.transactionIntentHash,
         `I just backed №${horseNumber} in ${raceLabel()} on Radix Arena 🏇 on-chain parimutuel racing on @radixdlt`);
     }
   } catch (err) {
@@ -1101,23 +1163,34 @@ CALL_METHOD
 ;`;
 
   try {
-    const result = await rdt.walletApi.sendTransaction({ transactionManifest: manifest.trim() });
-    if (result.isErr()) {
-      console.error("Transaction error detail:", JSON.stringify(result.error));
-      showStatusModal("Failed: " + (result.error?.message || result.error?.error || JSON.stringify(result.error)));
-    } else {
+    const before = await fetchOnchainTotal(onChainId).catch(() => 0);
+    const outcome = await sendWithFallback(manifest.trim(),
+      async () => (await fetchOnchainTotal(onChainId)) >= before + Number(totalStake) - 1e-9);
+    if (walletFailed(outcome)) return;
+    await loadPool(window.__lastRaceId);
+    if (connectedAccount) await loadMyBets();
+    if (outcome.source === "timeout") return;
+    {
+      const result = outcome.result;
       selectedHorses = [];
       renderMultiBar();
       playBetSound();
-      await loadPool(window.__lastRaceId);
-      if (connectedAccount) await loadMyBets();
-      showStatusModal(`${stakes.length} bet(s) placed successfully!`, result.value?.transactionIntentHash,
+      if (window.__lastRunners) renderRunnerList(window.__lastRunners, window.__lastPool || null);
+      showStatusModal(`${stakes.length} bet(s) placed successfully!`, result?.value?.transactionIntentHash,
         `I just backed №${stakes.map(s => s.number).join(", №")} in ${raceLabel()} on Radix Arena 🏇 on-chain parimutuel racing on @radixdlt`);
     }
   } catch (err) {
     console.error("placeMultiBet error:", err);
     showStatusModal("Something went wrong: " + err.message);
   }
+}
+
+function poolStatusLabel(pool) {
+  const off = pool.closeTime && pool.serverTimeNow && pool.serverTimeNow >= pool.closeTime;
+  if (pool.status === "NotTracked") return off ? "Closed" : "Open";
+  if (pool.status === "Open" && off) return "Awaiting result";
+  if (pool.status === "ResultSubmitted") return "Settling";
+  return pool.status;
 }
 
 async function loadPool(raceId) {
@@ -1134,7 +1207,7 @@ async function loadPool(raceId) {
     if (strip) {
       strip.innerHTML = `
         <div class="odds-pill a"><div class="k">Total Pool</div><div class="v">${parseFloat(pool.totalPool).toFixed(1)} XRD</div></div>
-        <div class="odds-pill b"><div class="k">Status</div><div class="v">${pool.status === "NotTracked" ? "Open" : escapeHtml(pool.status)}</div></div>`;
+        <div class="odds-pill b"><div class="k">Status</div><div class="v">${escapeHtml(poolStatusLabel(pool))}</div></div>`;
     }
     startCloseCountdown(pool);
     // Re-render runners now that we have real stakes to compute yield from.
@@ -1753,20 +1826,22 @@ async function renderLeaderboardView() {
   if (activeFilter !== "leaders") return;
 
   const me = connectedAccount;
-  const row = (r, i, value) => `
+  const row = (r, i, value, sub) => `
     <div class="lb-row" style="${r.account === me ? "background:var(--ov-06);" : ""}">
       <div class="lb-rank">${i + 1}</div>
-      <a class="lb-addr" href="${EXPLORER_BASE}/account/${encodeURIComponent(r.account)}" target="_blank" rel="noopener" style="color:inherit; text-decoration:none;">${escapeHtml(shortAddr(r.account))}${r.account === me ? " (you)" : ""}</a>
-      <div class="lb-val">${value}</div>
+      <a class="lb-addr" href="${EXPLORER_BASE}/account/${encodeURIComponent(r.account)}" target="_blank" rel="noopener">${escapeHtml(shortAddr(r.account))}${r.account === me ? " (you)" : ""}</a>
+      <div class="lb-val">${value}<span class="lb-sub">${sub}</span></div>
     </div>`;
-  const winners = (data.topWinners || []).map((r, i) => row(r, i, `<span style="color:#4ecb71;">+${r.net.toFixed(2)} XRD</span>`)).join("")
-    || `<div class="lb-row" style="color:var(--dim);">No winners yet — be the first!</div>`;
-  const volume = (data.topVolume || []).map((r, i) => row(r, i, `${r.wagered.toFixed(2)} XRD · ${r.bets} bets`)).join("")
-    || `<div class="lb-row" style="color:var(--dim);">No bets yet.</div>`;
+  const head = (a, b) => `<div class="lb-row lb-head"><div>#</div><div>${a}</div><div style="text-align:right;">${b}</div></div>`;
+  const empty = (t) => `<div class="lb-row" style="color:var(--dim); grid-template-columns:1fr;">${t}</div>`;
+  const winners = (data.topWinners || []).map((r, i) => row(r, i, `<span style="color:#4ecb71;">+${r.net.toFixed(2)} XRD</span>`, `${r.bets} bets`)).join("")
+    || empty("No winners yet.");
+  const volume = (data.topVolume || []).map((r, i) => row(r, i, `${r.wagered.toFixed(2)} XRD`, `${r.bets} bets`)).join("")
+    || empty("No bets yet.");
 
   slot.innerHTML = `
-    <div class="list-card"><div class="list-head"><h3>🏆 Top Winners</h3><span>NET PROFIT</span></div>${winners}</div>
-    <div class="list-card" style="margin-top:14px;"><div class="list-head"><h3>🔥 Top Volume</h3><span>${data.players || 0} PLAYERS</span></div>${volume}</div>
+    <div class="list-card"><div class="list-head"><h3>Top Winners</h3><span>NET PROFIT</span></div>${head("Account", "Profit")}${winners}</div>
+    <div class="list-card" style="margin-top:14px;"><div class="list-head"><h3>Top Volume</h3><span>${data.players || 0} PLAYERS</span></div>${head("Account", "Wagered")}${volume}</div>
     <div style="text-align:center; font-size:10.5px; color:var(--dim2); margin-top:8px;">Built from on-chain data${data.updatedAt ? ` · updated ${new Date(data.updatedAt).toLocaleTimeString()}` : ""}</div>`;
 }
 
@@ -1829,7 +1904,18 @@ function renderTodaysCard(meetings) {
 
   let html = "";
   if (todayRaces.length > 0) {
-    html += todayRaces.map(({ meeting, race }) => renderRaceRow(meeting, race)).join("");
+    // Upcoming (bettable) races first, finished ones below.
+    const now = Date.now();
+    const upcoming = todayRaces.filter(r => raceDateTime(r.race).getTime() > now);
+    const finished = todayRaces.filter(r => raceDateTime(r.race).getTime() <= now);
+    html += upcoming.map(({ meeting, race }) => renderRaceRow(meeting, race)).join("");
+    if (upcoming.length === 0) {
+      html += `<div class="up-row"><div class="up-info" style="color:var(--dim); font-size:12px;">No more races today — new card loads at 6am UK time.</div></div>`;
+    }
+    if (finished.length > 0) {
+      html += `<div class="up-row" style="border-top:2px solid var(--line); padding-top:16px;"><div class="up-info" style="font-size:11px; color:var(--dim2); text-transform:uppercase; letter-spacing:0.06em;">Finished</div></div>`;
+      html += finished.map(({ meeting, race }) => renderRaceRow(meeting, race)).join("");
+    }
   } else {
     html += `<div class="up-row"><div class="up-info" style="color:var(--dim); font-size:12px;">No races for today yet — new card loads at 6am UK time.</div></div>`;
   }
@@ -1921,7 +2007,7 @@ async function loadVolumeStat() {
     const res = await fetch(`${API_BASE}/api/stats/total-volume`);
     const data = await res.json();
     const el = document.getElementById("volume-stat");
-    if (el) el.textContent = `${parseFloat(data.totalVolume).toFixed(1)} XRD wagered across ${data.raceCount} races (last 7 days)`;
+    if (el) el.textContent = `${parseFloat(data.totalVolume).toFixed(1)} XRD wagered across ${data.raceCount} race${data.raceCount === 1 ? "" : "s"} (last 7 days)`;
   } catch {}
 }
 
