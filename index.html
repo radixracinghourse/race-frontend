@@ -211,7 +211,7 @@
     padding:4px 9px; border-radius:7px; font-family:'JetBrains Mono', monospace;
   }
 
-  .odds-row{display:flex; gap:10px; margin-top:16px;}
+  .odds-row{display:flex; flex-wrap:wrap; gap:10px; margin-top:16px;}
   .odds-pill{
     flex:1; background:var(--ov-06); border:1px solid var(--line);
     border-radius:14px; padding:12px 14px;
@@ -1207,7 +1207,10 @@ async function loadPool(raceId) {
     if (strip) {
       strip.innerHTML = `
         <div class="odds-pill a"><div class="k">Total Pool</div><div class="v">${parseFloat(pool.totalPool).toFixed(1)} XRD</div></div>
-        <div class="odds-pill b"><div class="k">Status</div><div class="v">${escapeHtml(poolStatusLabel(pool))}</div></div>`;
+        <div class="odds-pill b"><div class="k">Status</div><div class="v">${escapeHtml(poolStatusLabel(pool))}</div></div>
+        ${pool.status === "Cancelled" ? `<div style="flex-basis:100%; font-size:11.5px; color:rgba(244,244,242,0.85); text-align:center;">This race was cancelled — every bet on it can be refunded in full from My Bets.</div>` : ""}
+        ${pool.status === "Finalized" ? `<div style="flex-basis:100%; font-size:11.5px; color:rgba(244,244,242,0.85); text-align:center;">Settled — winners can claim from My Bets.</div>` : ""}
+        ${pool.status === "ResultSubmitted" ? `<div style="flex-basis:100%; font-size:11.5px; color:rgba(244,244,242,0.85); text-align:center;">Result in — payouts unlock after a 10-minute check window.</div>` : ""}`;
     }
     startCloseCountdown(pool);
     // Re-render runners now that we have real stakes to compute yield from.
@@ -1316,7 +1319,7 @@ function renderRunnerList(horses, pool) {
             const display = oddsFormat === "decimal" ? `${multiplier.toFixed(2)}×` : `${Math.max(multiplier - 1, 0).toFixed(1)}/1`;
             yieldLabel = `<div class="yield-tag"><div class="y">${display}</div><div class="l">${share.toFixed(0)}% of pool</div></div>`;
           } else {
-            yieldLabel = `<div class="yield-tag"><div class="y">—</div><div class="l">pool yield</div></div>`;
+            yieldLabel = `<div class="yield-tag"><div class="y">—</div><div class="l">no bets</div></div>`;
           }
         } else if (h.forecastOdds) {
           const display = oddsFormat === "decimal" ? (h.forecastOdds + 1).toFixed(2) : `${h.forecastOdds}/1`;
