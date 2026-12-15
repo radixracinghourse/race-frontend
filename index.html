@@ -107,7 +107,9 @@
     border-bottom:1px solid var(--line); overflow-x:auto; scrollbar-width:none;
   }
   .tabs::-webkit-scrollbar{display:none;}
-  .tab-menu{flex:0 0 auto; border:none; background:var(--ov-06); color:var(--txt); font-size:16px; font-weight:800; width:36px; height:30px; border-radius:10px; cursor:pointer; margin-left:4px; align-self:flex-start;}
+  .music-btn{margin-left:auto; margin-right:10px; width:34px; height:34px; border-radius:50%; border:1px solid var(--line); background:var(--ov-06); color:var(--txt); display:flex; align-items:center; justify-content:center; cursor:pointer; flex-shrink:0;}
+  .tab.menu-tab{flex:0 0 auto; display:flex; align-items:center; justify-content:center; padding-left:10px; padding-right:2px; color:var(--txt);}
+  .tab.menu-tab svg{display:block; height:1.3em;}
   .menu-item{display:flex; align-items:center; gap:12px; width:100%; padding:14px 16px; border:none; background:var(--ov-06); color:var(--txt); border-radius:14px; font:inherit; font-size:14px; font-weight:700; cursor:pointer; margin-bottom:8px; text-align:left;}
   .menu-item .sub{display:block; font-size:11px; font-weight:500; color:var(--dim);}
   .page-head{display:flex; align-items:center; justify-content:space-between; padding:14px 18px 4px;}
@@ -373,6 +375,7 @@
       <img src="file_00000000f8cc8208b4cf342c8b3b67c3.png" alt="Radix Arena" style="width:32px; height:32px; border-radius:10px; object-fit:cover;">
       <div class="brand-name">Radix Arena</div>
     </div>
+    <button id="music-btn" class="music-btn" onclick="toggleMusic()" aria-label="Background music" style="display:none;"></button>
     <div id="wallet-btn-wrap"><radix-connect-button></radix-connect-button></div>
   </header>
 
@@ -393,14 +396,16 @@
     <div class="tab" onclick="setFilter('flat', this)">Flat</div>
     <div class="tab" onclick="setFilter('jumps', this)">Jumps</div>
     <div class="tab" onclick="setFilter('ireland', this)">Ireland</div>
-    <button class="tab-menu" onclick="openMainMenu()" aria-label="Menu">☰</button>
+    <div class="tab menu-tab" onclick="openMainMenu()" role="button" aria-label="Menu">
+      <svg width="18" height="14" viewBox="0 0 18 14" aria-hidden="true"><rect y="0" width="18" height="2" rx="1" fill="currentColor"/><rect y="6" width="18" height="2" rx="1" fill="currentColor"/><rect y="12" width="18" height="2" rx="1" fill="currentColor"/></svg>
+    </div>
   </div>
 
   <div id="winners-ticker" class="winners-ticker" style="display:none;"></div>
 
   <div class="content-grid">
     <div class="grid-hero">
-      <div class="section-pad" style="display:flex; align-items:center; justify-content:space-between;">
+      <div class="section-pad" id="hero-bar" style="display:flex; align-items:center; justify-content:space-between;">
         <div class="eyebrow blue" id="hero-eyebrow">Top of the Card</div>
         <button id="theme-toggle-btn" onclick="toggleTheme()" aria-label="Toggle light/dark theme" class="theme-switch">
           <span class="theme-switch-knob" id="theme-toggle-knob">🌙</span>
@@ -765,7 +770,12 @@ async function loadMyBets() {
 
     const anyFinalized = bets.some(b => isSettled(raceInfo[b.raceId]));
 
-    // Race pages: one compact banner instead of the full list.
+    // Race pages: one compact banner instead of the full list (none if no tickets).
+    if (activeFilter !== "account" && bets.length === 0) {
+      slot.innerHTML = "";
+      renderBetsBulkBar();
+      return;
+    }
     if (activeFilter !== "account") {
       const ready = bets.filter(b => isSettled(raceInfo[b.raceId]));
       const claimable = ready.filter(b => (estimatePayout(b, raceInfo[b.raceId]) || 0) > 0.001).length;
@@ -773,7 +783,7 @@ async function loadMyBets() {
         <div class="list-card" style="padding:14px 16px; display:flex; align-items:center; gap:12px; cursor:pointer;" onclick="openAccountTab()">
           <div style="flex:1;">
             <div style="font-weight:800; font-size:14px;">My Bets · ${bets.length} ticket${bets.length !== 1 ? "s" : ""}</div>
-            <div style="font-size:11.5px; color:${claimable ? "#4ecb71" : "var(--dim)"}; margin-top:2px;">${claimable ? `${claimable} ready to claim` : ready.length ? `${ready.length} settled — tap to settle` : "Waiting for results"}</div>
+            <div style="font-size:11.5px; color:${claimable ? "#4ecb71" : "var(--dim)"}; margin-top:2px;">${claimable ? `${claimable} ready to claim` : ready.length ? `${ready.length} settled — tap to settle` : `${bets.length} open — waiting for results`}</div>
           </div>
           <button class="modal-btn confirm" style="width:auto; padding:9px 16px; font-size:11px;">OPEN</button>
         </div>`;
@@ -2032,6 +2042,56 @@ window.setFilter = function setFilter(filter, tabEl) {
   applyFilterAndRender();
 };
 
+// ---- Background music -------------------------------------------
+// Plays music.mp3 from the site itself (only if that file exists).
+// Browsers block sound until the visitor touches the page, so it
+// starts on the first tap; the speaker button turns it on/off and
+// the choice is remembered.
+const MUSIC_URL = "music.mp3";
+let music = null;
+let musicOn = (() => { try { return (localStorage.getItem("radixArena_music") || "on") === "on"; } catch { return true; } })();
+const ICON_ON = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5a10 10 0 0 1 0 14"/></svg>`;
+const ICON_OFF = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="m22 9-6 6"/><path d="m16 9 6 6"/></svg>`;
+
+function updateMusicBtn() {
+  const btn = document.getElementById("music-btn");
+  if (btn) btn.innerHTML = musicOn ? ICON_ON : ICON_OFF;
+}
+
+async function initMusic() {
+  try {
+    const res = await fetch(MUSIC_URL, { method: "HEAD" });
+    if (!res.ok) return;
+  } catch { return; }
+  music = new Audio(MUSIC_URL);
+  music.loop = true;
+  music.volume = 0.35;
+  const btn = document.getElementById("music-btn");
+  if (btn) btn.style.display = "flex";
+  updateMusicBtn();
+  const startOnFirstTap = () => {
+    if (musicOn) music.play().catch(() => {});
+    document.removeEventListener("pointerdown", startOnFirstTap, true);
+  };
+  document.addEventListener("pointerdown", startOnFirstTap, true);
+  if (musicOn) music.play().catch(() => {});
+  document.addEventListener("visibilitychange", () => {
+    if (!music) return;
+    if (document.hidden) music.pause();
+    else if (musicOn) music.play().catch(() => {});
+  });
+}
+
+window.toggleMusic = function toggleMusic() {
+  if (!music) return;
+  musicOn = !musicOn;
+  try { localStorage.setItem("radixArena_music", musicOn ? "on" : "off"); } catch {}
+  if (musicOn) music.play().catch(() => {}); else music.pause();
+  updateMusicBtn();
+};
+
+initMusic();
+
 const HOME_FILTERS = ["all", "flat", "jumps", "ireland"];
 const isHomePage = () => HOME_FILTERS.includes(activeFilter);
 
@@ -2121,6 +2181,8 @@ async function renderAccountView() {
 
 function applyFilterAndRender() {
   setTodayCardVisible(isHomePage());
+  const heroBar = document.getElementById("hero-bar");
+  if (heroBar) heroBar.style.display = isHomePage() ? "flex" : "none";
   renderPageHead();
   loadBetHistoryView();
   loadMyBets();
