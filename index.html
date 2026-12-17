@@ -108,6 +108,7 @@
   }
   .tabs::-webkit-scrollbar{display:none;}
   .music-btn{margin-left:auto; margin-right:10px; width:34px; height:34px; border-radius:50%; border:1px solid var(--line); background:var(--ov-06); color:var(--txt); display:flex; align-items:center; justify-content:center; cursor:pointer; flex-shrink:0;}
+  .official-star{color:#f5c542; font-weight:800;}
   .tab.menu-tab{flex:0 0 auto; display:flex; align-items:center; justify-content:center; padding-left:10px; padding-right:2px; color:var(--txt);}
   .tab.menu-tab svg{display:block; height:1.3em;}
   .menu-item{display:flex; align-items:center; gap:12px; width:100%; padding:14px 16px; border:none; background:var(--ov-06); color:var(--txt); border-radius:14px; font:inherit; font-size:14px; font-weight:700; cursor:pointer; margin-bottom:8px; text-align:left;}
@@ -1469,8 +1470,8 @@ function renderGlobalPoolBar() {
   const el = document.getElementById("global-pool-bar");
   if (!el) return;
   if (!globalPools.length) { el.style.display = "none"; el.innerHTML = ""; return; }
-  const btn = (res, sym) => `<button class="${(globalPoolChoice || "") === res ? "on" : ""}" onclick="setGlobalPool('${escapeHtml(res)}')">${escapeHtml(sym)}</button>`;
-  el.innerHTML = `<span class="lbl">BET WITH</span><div class="seg">${btn("", "XRD")}${globalPools.map(p => btn(p.resource, p.symbol)).join("")}</div>`;
+  const btn = (res, sym, official) => `<button class="${(globalPoolChoice || "") === res ? "on" : ""}" onclick="setGlobalPool('${escapeHtml(res)}')"${official ? ' title="Official Radix Arena token"' : ""}>${escapeHtml(sym)}${official ? ' <span class="official-star">★</span>' : ""}</button>`;
+  el.innerHTML = `<span class="lbl">BET WITH</span><div class="seg">${btn("", "XRD")}${globalPools.map(p => btn(p.resource, p.symbol, p.official)).join("")}</div>`;
   el.style.display = "flex";
 }
 
@@ -1504,7 +1505,7 @@ async function renderPoolPicker(raceId) {
         const res = p.token?.isXrd ? "" : p.paymentResource;
         const active = (currentPoolToken || "") === res;
         return `<button class="odds-pill" onclick="selectPool('${escapeHtml(res)}')" style="cursor:pointer; text-align:left; font:inherit; color:inherit; min-width:0; ${active ? "border:1.5px solid #fff; background:rgba(255,255,255,0.18);" : ""}">
-          <div class="k">${escapeHtml(p.token?.symbol || "XRD")} pool${active ? " · selected" : ""}</div>
+          <div class="k">${escapeHtml(p.token?.symbol || "XRD")} pool${p.official ? ' <span class="official-star">★ Official</span>' : ""}${active ? " · selected" : ""}</div>
           <div class="v">${parseFloat(p.totalPool || 0).toFixed(1)}</div>
         </button>`;
       }).join("")}
